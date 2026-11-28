@@ -12,15 +12,15 @@ import (
 	"github.com/msfp-io/msfp-go/wire"
 )
 
-// baseline makes the baseline of a copy outside it (MSFP Media playing
-// 2.7), as req.Served says: the picture to H.264 High 4.1, 8-bit
+// baseline makes the baseline of a copy (MSFP Media playing 2.7), as
+// req.Served says (a transcode, or a remux when both streams are copied): the picture to H.264 High 4.1, 8-bit
 // 4:2:0, tagged BT.709, unless it is copied; the audio track played to
 // AAC-LC stereo at 48 kHz, unless it is copied; as complete HLS with
 // MPEG-TS segments, in a temporary folder the playback's Stop removes.
 // ffmpeg makes the whole copy before the answer: simple, and fine for
 // short files; a real host transcodes as the viewer plays.
 func (f *folder) baseline(ctx context.Context, req msfp.StartRequest, path string) (msfp.Started, error) {
-	if _, err := req.Admit(wire.MethodTranscode); err != nil {
+	if _, err := req.Admit(req.Served.Method); err != nil {
 		return msfp.Started{}, err
 	}
 	dir, err := os.MkdirTemp("", "share-folder-baseline-")

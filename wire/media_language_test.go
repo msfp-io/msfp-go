@@ -384,7 +384,7 @@ func TestBaselineCap(t *testing.T) {
 		{track, 4, MethodTranscode, "", BaselineAudio}, // no video: the audio converted
 	} {
 		s, err := Serve(PlayRequest{}, x.c, "a0", x.cap, Encoders{})
-		if err != nil || s.Method != x.method || s.Video != x.video || s.Audio != x.audio || s.Transcodes != (x.method == MethodTranscode) {
+		if err != nil || s.Method != x.method || s.Video != x.video || s.Audio != x.audio || s.Transcodes != (x.method == MethodTranscode) || s.Segments != SegmentsTS {
 			t.Errorf("%s at cap %d: %+v %v, want %s video %q audio %q", x.c.ID, x.cap, s, err, x.method, x.video, x.audio)
 		}
 	}

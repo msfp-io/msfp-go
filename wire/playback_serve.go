@@ -103,7 +103,8 @@ func (e Encoders) CheckCodecs(t TranscodeTargets, video bool) error {
 // unchanged, else the codec it becomes; for a transcode, its targets
 // with the baseline's values for those left out (MaxHeight 0: the copy's
 // own height) and without those a copied stream or a copy with no video
-// doesn't take; for a remux, the segment format (mp2t or mp4); and
+// doesn't take; for a remux, the segment format (mp2t or mp4), and for
+// the baseline mp2t, its MPEG-TS segments (playing 2.7); and
 // whether it counts as a transcode (step 8: a transcode whose video and
 // audio are both copied doesn't).
 type Served struct {
@@ -269,7 +270,7 @@ func Serve(r PlayRequest, c Copy, audio string, capKbps int, enc Encoders) (Serv
 		// Above the cap, the video (the audio, for a copy with no video)
 		// is converted even when within the baseline (playing 2.7).
 		over := (r.Purpose == PurposePlay || r.Purpose == "") && capKbps > 0 && c.DurationMs > 0 && c.Size*8 > int64(capKbps)*c.DurationMs
-		s.Method, s.Audio = MethodRemux, BaselineAudio
+		s.Method, s.Audio, s.Segments = MethodRemux, BaselineAudio, SegmentsTS // the baseline's MPEG-TS (playing 2.7)
 		if InBaselineAudio(track) && (hasVideo || !over) {
 			s.Audio = CodecCopy
 		}

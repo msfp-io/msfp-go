@@ -332,8 +332,10 @@ func (f *folder) Describe(_ context.Context, peer msfp.PeerRef, id string) (msfp
 // segments' media type (video/mp2t for .ts segments, video/mp4
 // otherwise), and without delivery when the engine found the copy within
 // the baseline (H.264 High 4.1 8-bit SDR BT.709 and AAC-LC stereo, the
-// HLS copy then taken to be the same streams); without delivery outside
-// it, a transcode ffmpeg makes (baseline.go). It makes no transcode
+// HLS copy then taken to be the same streams) and the HLS copy is of
+// MPEG-TS segments, the baseline's; without delivery otherwise, the
+// baseline ffmpeg makes (baseline.go): a transcode, or the streams
+// copied into MPEG-TS. It makes no transcode
 // asked by delivery, and no audio renditions, which the answer then says
 // (Started.AudioRenditions false: MSFP Media playing 2.3). The handle
 // is the protocol and the file's path.
@@ -360,11 +362,10 @@ func (f *folder) Start(ctx context.Context, req msfp.StartRequest) (msfp.Started
 		}
 		method, protocol = "remux", "hls"
 	default:
-		if req.Served.Method == wire.MethodTranscode {
+		// The baseline is in MPEG-TS segments (MSFP Media playing 2.7).
+		ts, _ := filepath.Glob(escapeGlob(hlsDir) + "/*.ts")
+		if req.Served.Method == wire.MethodTranscode || !hls || len(ts) == 0 {
 			return f.baseline(ctx, req, path)
-		}
-		if !hls {
-			return msfp.Started{}, msfp.ErrNotPlayable
 		}
 		method, protocol = "remux", "hls"
 	}
