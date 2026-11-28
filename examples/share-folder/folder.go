@@ -47,7 +47,8 @@ import (
 // Files are served as they are: by byte ranges (delivery file), or as
 // their HLS copy (a remux made beforehand) when the viewer doesn't play
 // their container. A play without delivery of a copy outside the
-// baseline is transcoded by ffmpeg before the answer (baseline.go). A
+// baseline, or whose HLS copy isn't of MPEG-TS segments (the
+// baseline's), is made by ffmpeg before the answer (baseline.go). A
 // copy is described from its file (probe.go).
 type folder struct {
 	dir string

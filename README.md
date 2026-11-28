@@ -140,7 +140,7 @@ catalog and knows its device: it chooses the copy, its audio and its
 subtitles, and asks a delivery (the file as it is, a remux to
 `video/mp2t` or `video/mp4` segments, a transcode, a stream of which
 may be `copy`, to SDR or keeping the range), or none for the baseline
-every server plays, H.264 and AAC in HLS; and a purpose (a play, a
+every server plays, H.264 and AAC in HLS of MPEG-TS segments; and a purpose (a play, a
 download, a scan). Nothing of the device is sent, and every media URL
 is built from the peer's ticket: none a peer wrote is fetched.
 `wire.ReadCodecs` and `wire.PlayableAsIs` read a copy's codecs strings;
