@@ -163,7 +163,8 @@ func InBaselineAudio(a CopyAudio) bool {
 // segment format carries, burnSubtitle with video copy, a range other
 // than sdr or keep, or one enc doesn't make; and a burnSubtitle the copy
 // doesn't have. Without delivery, the baseline: each stream already
-// within it left unchanged, the others converted to its codecs. A source
+// within it left unchanged, the others converted to its codecs; above
+// capKbps, the video (the audio, for a copy with no video) converted too. A source
 // may still refuse for reasons of its own (its policy, what it can make
 // of the copy). A request with a capability list is the host's to serve
 // (playing 2.8): Serve serves it the baseline.
@@ -265,13 +266,16 @@ func Serve(r PlayRequest, c Copy, audio string, capKbps int, enc Encoders) (Serv
 		s.Transcode, s.Video, s.Audio = &t, t.VideoCodec, t.AudioCodec
 		s.Transcodes = !(videoCopy && audioCopy)
 	case "":
+		// Above the cap, the video (the audio, for a copy with no video)
+		// is converted even when within the baseline (playing 2.7).
+		over := (r.Purpose == PurposePlay || r.Purpose == "") && capKbps > 0 && c.DurationMs > 0 && c.Size*8 > int64(capKbps)*c.DurationMs
 		s.Method, s.Audio = MethodRemux, BaselineAudio
-		if InBaselineAudio(track) {
+		if InBaselineAudio(track) && (hasVideo || !over) {
 			s.Audio = CodecCopy
 		}
 		if hasVideo {
 			s.Video = BaselineVideo
-			if InBaselineVideo(*c.Video) {
+			if InBaselineVideo(*c.Video) && !over {
 				s.Video = CodecCopy
 			}
 		}

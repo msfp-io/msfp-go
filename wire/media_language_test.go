@@ -363,3 +363,29 @@ func TestTitleRequestVectors(t *testing.T) {
 		pbSame(t, c.Name, out, c.Output)
 	}
 }
+
+func TestBaselineCap(t *testing.T) {
+	one := 1
+	aac := CopyAudio{ID: "a0", Codec: "aac", Codecs: "mp4a.40.2", Channels: 2, SampleRate: 48000}
+	film := Copy{ID: "v1", DurationMs: 1000, Size: 1000, MediaType: "video/mp4", // 8 kbit/s
+		Video: &VideoStream{Codec: "h264", Codecs: "avc1.640028", BitDepth: 8,
+			Colour: &VideoColour{Primaries: &one, Transfer: &one, Matrix: &one}},
+		AudioTracks: []CopyAudio{aac}}
+	track := Copy{ID: "v2", DurationMs: 1000, Size: 1000, MediaType: "audio/mp4", AudioTracks: []CopyAudio{aac}}
+	for _, x := range []struct {
+		c                    Copy
+		cap                  int
+		method, video, audio string
+	}{
+		{film, 0, MethodRemux, CodecCopy, CodecCopy},
+		{film, 8, MethodRemux, CodecCopy, CodecCopy},
+		{film, 4, MethodTranscode, BaselineVideo, CodecCopy}, // the cap wins: the video converted
+		{track, 8, MethodRemux, "", CodecCopy},
+		{track, 4, MethodTranscode, "", BaselineAudio}, // no video: the audio converted
+	} {
+		s, err := Serve(PlayRequest{}, x.c, "a0", x.cap, Encoders{})
+		if err != nil || s.Method != x.method || s.Video != x.video || s.Audio != x.audio || s.Transcodes != (x.method == MethodTranscode) {
+			t.Errorf("%s at cap %d: %+v %v, want %s video %q audio %q", x.c.ID, x.cap, s, err, x.method, x.video, x.audio)
+		}
+	}
+}

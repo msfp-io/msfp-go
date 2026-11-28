@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Changed
+- Without delivery, the baseline leaves no stream unchanged when the
+  copy's overall rate is above the play's cap: the video (the audio, for
+  a copy with no video) is converted (MSFP Media playing 2.7: the cap
+  wins). `wire.Serve` used to remux such a copy when it was within the
+  baseline.
 - A body holding a number past the range of an IEEE 754 double (1e400,
   -1e400) is refused, request or answer (MSFP Media base 2.2); a number
   too small for one still reads as 0.
