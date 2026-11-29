@@ -329,10 +329,12 @@ See [SECURITY.md](SECURITY.md) to report a vulnerability.
 
 ## How it's made
 
-msfp-go is designed by its maintainer, who makes the architecture, security
-and product decisions, and written by Claude (Anthropic's AI); Claude's
+msfp-go's maintainer defines its product vision, architecture, security
+model and engineering rules, and retains authority over design decisions.
+Claude (Anthropic's AI) writes most of the code within those rules. Claude's
 commits carry a `Co-Authored-By: Claude` trailer. The code is checked by
-its tests and linters; it hasn't had an independent security review yet.
+automated tests and linters. It hasn't had an independent security review
+yet.
 
 ## License
 
