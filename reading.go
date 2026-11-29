@@ -23,7 +23,7 @@ import (
 const (
 	maxLibraries  = 200
 	maxPeerTitles = 1_000_000
-	maxGoneKey    = 128
+	maxGoneKey    = 256
 )
 
 // readingTime is how long a reading may take (MSFP Media listing 3.2: 5

@@ -155,7 +155,8 @@ func InBaselineAudio(a CopyAudio) bool {
 // refusals the language names. 409 delivery-refused, the delivery as
 // such: a delivery not of the list; file of a copy of several parts
 // (whatever the purpose); file or remux of a play whose overall rate
-// (Size × 8 / DurationMs) is above capKbps (BitrateCap, 0 for none).
+// (Size × 8 / DurationMs) is above capKbps (BitrateCap, 0 for none), or
+// unknown (DurationMs 0: never within a cap).
 // 409 target-refused, a target it doesn't make: a remux to a media type
 // of another subtype than mp2t or mp4, of another top level than the
 // copy's (video/ with video, audio/ without), or to a segment format
@@ -165,13 +166,18 @@ func InBaselineAudio(a CopyAudio) bool {
 // than sdr or keep, or one enc doesn't make; and a burnSubtitle the copy
 // doesn't have. Without delivery, the baseline: each stream already
 // within it left unchanged, the others converted to its codecs; above
-// capKbps, the video (the audio, for a copy with no video) converted too. A source
+// capKbps, the video (the audio, for a copy with no video) converted too.
+// A copy with no audio track carries its video alone: a remux carries
+// only its video, a transcode's audio targets are ignored (Served.Audio
+// and the targets' audio left empty), and the baseline has no audio. A source
 // may still refuse for reasons of its own (its policy, what it can make
 // of the copy). A request with a capability list is the host's to serve
 // (playing 2.8): Serve serves it the baseline.
 func Serve(r PlayRequest, c Copy, audio string, capKbps int, enc Encoders) (Served, error) {
 	var track CopyAudio
-	if i := slices.IndexFunc(c.AudioTracks, func(a CopyAudio) bool { return a.ID == audio }); i >= 0 {
+	i := slices.IndexFunc(c.AudioTracks, func(a CopyAudio) bool { return a.ID == audio })
+	hasTrack := i >= 0 // a copy with no audio track carries its video alone
+	if hasTrack {
 		track = c.AudioTracks[i]
 	}
 	hasVideo := c.Video != nil
@@ -185,7 +191,10 @@ func Serve(r PlayRequest, c Copy, audio string, capKbps int, enc Encoders) (Serv
 		if !hasVideo {
 			want = "audio"
 		}
-		streams := []string{track.Codec}
+		var streams []string
+		if hasTrack {
+			streams = append(streams, track.Codec)
+		}
 		if hasVideo {
 			streams = append(streams, c.Video.Codec)
 		}
@@ -204,10 +213,13 @@ func Serve(r PlayRequest, c Copy, audio string, capKbps int, enc Encoders) (Serv
 		if r.Transcode != nil {
 			t = *r.Transcode
 		}
+		if !hasTrack { // audio targets are ignored for a copy with no audio track
+			t.AudioCodec, t.AudioChannels = "", 0
+		}
 		if err := enc.CheckCodecs(t, hasVideo); err != nil {
 			return s, err
 		}
-		videoCopy, audioCopy := hasVideo && t.VideoCodec == CodecCopy, t.AudioCodec == CodecCopy
+		videoCopy, audioCopy := hasVideo && t.VideoCodec == CodecCopy, hasTrack && t.AudioCodec == CodecCopy
 		var copied []string
 		if videoCopy {
 			copied = append(copied, c.Video.Codec)
@@ -229,8 +241,7 @@ func Serve(r PlayRequest, c Copy, audio string, capKbps int, enc Encoders) (Serv
 	switch {
 	case r.Delivery == DeliveryFile && c.Parts > 1:
 		return s, refusedDelivery("a copy of several parts is never delivered as file")
-	case (r.Delivery == DeliveryFile || r.Delivery == DeliveryRemux) && (r.Purpose == PurposePlay || r.Purpose == "") &&
-		capKbps > 0 && c.DurationMs > 0 && c.Size*8 > int64(capKbps)*c.DurationMs:
+	case (r.Delivery == DeliveryFile || r.Delivery == DeliveryRemux) && overCap(r, c, capKbps):
 		return s, refusedDelivery("the copy's overall rate is above the cap")
 	case r.Delivery == DeliveryTranscode && t.BurnSubtitle != "" &&
 		!slices.ContainsFunc(c.SubtitleTracks, func(st CopySubtitle) bool { return st.ID == t.BurnSubtitle }):
@@ -240,7 +251,7 @@ func Serve(r PlayRequest, c Copy, audio string, capKbps int, enc Encoders) (Serv
 	case DeliveryFile:
 		s.Video, s.Audio = CodecCopy, CodecCopy
 	case DeliveryTranscode:
-		videoCopy, audioCopy := hasVideo && t.VideoCodec == CodecCopy, t.AudioCodec == CodecCopy
+		videoCopy, audioCopy := hasVideo && t.VideoCodec == CodecCopy, hasTrack && t.AudioCodec == CodecCopy
 		switch {
 		case !hasVideo:
 			t.VideoCodec, t.MaxHeight, t.Range, t.BurnSubtitle = "", 0, "", ""
@@ -254,7 +265,9 @@ func Serve(r PlayRequest, c Copy, audio string, capKbps int, enc Encoders) (Serv
 				t.Range = RangeSDR
 			}
 		}
-		if audioCopy {
+		if !hasTrack {
+			t.AudioCodec, t.AudioChannels = "", 0
+		} else if audioCopy {
 			t.AudioChannels = 0
 		} else {
 			if t.AudioCodec == "" {
@@ -265,14 +278,18 @@ func Serve(r PlayRequest, c Copy, audio string, capKbps int, enc Encoders) (Serv
 			}
 		}
 		s.Transcode, s.Video, s.Audio = &t, t.VideoCodec, t.AudioCodec
-		s.Transcodes = !(videoCopy && audioCopy)
+		s.Transcodes = !(videoCopy && (audioCopy || !hasTrack))
 	case "":
 		// Above the cap, the video (the audio, for a copy with no video)
 		// is converted even when within the baseline (playing 2.7).
-		over := (r.Purpose == PurposePlay || r.Purpose == "") && capKbps > 0 && c.DurationMs > 0 && c.Size*8 > int64(capKbps)*c.DurationMs
-		s.Method, s.Audio, s.Segments = MethodRemux, BaselineAudio, SegmentsTS // the baseline's MPEG-TS (playing 2.7)
-		if InBaselineAudio(track) && (hasVideo || !over) {
-			s.Audio = CodecCopy
+		over := overCap(r, c, capKbps)
+		s.Method, s.Segments = MethodRemux, SegmentsTS // the baseline's MPEG-TS (playing 2.7)
+		// A copy with no audio track has no audio to serve.
+		if hasTrack {
+			s.Audio = BaselineAudio
+			if InBaselineAudio(track) && (hasVideo || !over) {
+				s.Audio = CodecCopy
+			}
 		}
 		if hasVideo {
 			s.Video = BaselineVideo
@@ -280,9 +297,18 @@ func Serve(r PlayRequest, c Copy, audio string, capKbps int, enc Encoders) (Serv
 				s.Video = CodecCopy
 			}
 		}
-		if s.Audio != CodecCopy || hasVideo && s.Video != CodecCopy {
+		if hasTrack && s.Audio != CodecCopy || hasVideo && s.Video != CodecCopy {
 			s.Method, s.Transcodes = MethodTranscode, true
 		}
 	}
 	return s, nil
+}
+
+// overCap says whether a play's copy is above capKbps (0 for none): its
+// overall rate, Size × 8 / DurationMs kbit/s, above it. A DurationMs of
+// 0 is an unknown duration, so an unknown rate, never within a cap
+// (MSFP Media video 3.2, playing 2.2 step 7).
+func overCap(r PlayRequest, c Copy, capKbps int) bool {
+	return (r.Purpose == PurposePlay || r.Purpose == "") && capKbps > 0 &&
+		(c.DurationMs <= 0 || c.Size*8 > int64(capKbps)*c.DurationMs)
 }

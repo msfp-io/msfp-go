@@ -51,10 +51,10 @@ var reportMembers = map[string][]string{
 // *PlayRefusal) what sections 3 and 4 refuse: a body that isn't an I-JSON
 // object or holds null in a member it knows, an id that isn't a playback
 // ID, positionMs out of 0 to MaxPositionMs, at not an integer from now −
-// AtBefore to now + AtAfter (Unix seconds), a title that isn't a string,
-// and on progress a paused that isn't a boolean. Whether title is the
-// playback's is Apply's. Other members are ignored (paused on stop among
-// them).
+// AtBefore to now + AtAfter (Unix seconds), a title that isn't a string
+// or is empty (malformed, before the playback's state), and on progress
+// a paused that isn't a boolean. Whether title is the playback's is
+// Apply's. Other members are ignored (paused on stop among them).
 func ReadReport(call string, body []byte, now time.Time) (Report, error) {
 	o, err := requestObject(body, reportMembers[call])
 	if err != nil {
@@ -81,6 +81,9 @@ func ReadReport(call string, body []byte, now time.Time) (Report, error) {
 	}
 	if r.Title, r.TitleSaid, err = o.text("title"); err != nil {
 		return r, err
+	}
+	if r.TitleSaid && r.Title == "" { // a malformed body, before the playback's state (MSFP Media playing 3)
+		return r, badPlay("title is empty")
 	}
 	if call == CallProgress {
 		if r.Paused, _, err = o.boolean("paused"); err != nil {

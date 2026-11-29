@@ -146,11 +146,12 @@ type pbAnswerCase struct {
 	Name  string `json:"name"`
 	Text  string `json:"text"`
 	Asked struct {
-		Purpose          string   `json:"purpose"`
-		Delivery         string   `json:"delivery"`
-		Part             string   `json:"part"`
-		CatalogEtag      string   `json:"catalogEtag"`
-		CatalogSubtitles []string `json:"catalogSubtitles"`
+		Purpose          string            `json:"purpose"`
+		Delivery         string            `json:"delivery"`
+		Part             string            `json:"part"`
+		CatalogEtag      string            `json:"catalogEtag"`
+		CatalogSubtitles []string          `json:"catalogSubtitles"`
+		CatalogFormats   map[string]string `json:"catalogFormats"`
 	} `json:"asked"`
 	Valid  bool   `json:"valid"`
 	Output string `json:"output"`
@@ -250,8 +251,8 @@ func readPlaybackVectors(t *testing.T) (media, carrier pbVectors) {
 	readVectors(t, "media/v0/playing.json", &media)
 	readVectors(t, "msfp/v0/playback.json", &carrier)
 	v := media
-	if len(v.Requests) != 98 || len(v.Replaces) != 20 || len(v.Delivers) != 106 || len(v.Baseline) != 24 || len(v.Downs) != 36 ||
-		len(v.Reports) != 61 || len(v.Queue) != 21 || len(v.Answers) != 78 || len(v.Restarts) != 19 || len(v.Refusals) != 35 ||
+	if len(v.Requests) != 98 || len(v.Replaces) != 20 || len(v.Delivers) != 115 || len(v.Baseline) != 31 || len(v.Downs) != 36 ||
+		len(v.Reports) != 64 || len(v.Queue) != 21 || len(v.Answers) != 83 || len(v.Restarts) != 19 || len(v.Refusals) != 35 ||
 		len(v.Scans) != 0 || len(v.Limits) != 0 {
 		t.Fatal("playing.json: not every case read")
 	}
@@ -422,24 +423,26 @@ func pbPlay(ctx pbContext, c pbCase, body []byte, entry *PlayRequest) (any, erro
 	if slices.Contains(ctx.Unreachable, r.Title) {
 		return nil, &PlayRefusal{503, ProblemUnreachable, "its media can't be reached"}
 	}
-	out := map[string]any{"title": r.Title, "purpose": r.Purpose, "versionId": cp.ID, "audioTrack": audio,
+	out := map[string]any{"title": r.Title, "purpose": r.Purpose, "versionId": cp.ID,
 		"startPositionMs": r.StartPositionMs, "transcodes": transcodes}
 	set := func(k string, v any, ok bool) {
 		if ok {
 			out[k] = v
 		}
 	}
+	set("audioTrack", audio, audio != "")
 	set("delivery", r.Delivery, r.Delivery != "")
 	set("mediaType", r.MediaType, r.MediaType != "")
 	set("transcode", served.Transcode, served.Transcode != nil)
 	set("audioRenditions", true, r.AudioRenditions)
 	if r.Delivery == "" {
-		b := map[string]any{"audio": served.Audio, "method": served.Method}
+		b := map[string]any{"method": served.Method}
 		set := func(k, v string) {
 			if v != "" {
 				b[k] = v
 			}
 		}
+		set("audio", served.Audio)
 		set("video", served.Video)
 		out["baseline"] = b
 	}
@@ -492,7 +495,7 @@ func TestPlaybackAnswerVectors(t *testing.T) {
 		for _, c := range v.Answers {
 			ask := Asked{Purpose: c.Asked.Purpose, Delivery: c.Asked.Delivery, Part: c.Asked.Part, CatalogEtag: c.Asked.CatalogEtag}
 			for _, s := range c.Asked.CatalogSubtitles {
-				ask.Subtitles = append(ask.Subtitles, CopySubtitle{ID: s})
+				ask.Subtitles = append(ask.Subtitles, CopySubtitle{ID: s, Format: c.Asked.CatalogFormats[s]})
 			}
 			a, err := ReadPlayAnswer([]byte(c.Text), ask)
 			switch {

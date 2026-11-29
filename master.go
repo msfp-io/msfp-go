@@ -73,7 +73,8 @@ func masterAttributes(playlist []byte, f servedFacts) ([]byte, []string) {
 	if audioCodecs != "" {
 		codecs = append(codecs, audioCodecs)
 	}
-	codecsKnown := (v == nil || videoCodecs != "") && audioCodecs != ""
+	// A copy with no audio track has its video alone (MSFP Media playing 2.7).
+	codecsKnown := (v == nil || videoCodecs != "") && (track == nil || audioCodecs != "") && len(codecs) > 0
 	rangeKept := v != nil && (videoCopied || f.served.Transcode != nil && f.served.Transcode.Range == wire.RangeKeep)
 	videoRange := ""
 	if rangeKept {
@@ -82,7 +83,7 @@ func masterAttributes(playlist []byte, f servedFacts) ([]byte, []string) {
 		}
 	}
 	bandwidth := int64(0)
-	if (v == nil || videoCopied) && audioCopied && len(f.copy.AudioTracks) <= 1 {
+	if (v == nil || videoCopied) && (track == nil || audioCopied) && len(f.copy.AudioTracks) <= 1 {
 		bandwidth = f.copy.BitsPerSecond()
 	}
 	lines := strings.Split(string(playlist), "\n")

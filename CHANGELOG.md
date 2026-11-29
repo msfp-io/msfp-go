@@ -101,6 +101,23 @@
   called did.
 - `wire.Meaning` reads a `500` on play as not playable (MSFP Media base
   4, playing 2.5), as `ReadPlayRefusal` and `Play` do.
+- A copy with no audio track carries its video alone (MSFP Media playing
+  2.7): a remux to `video/mp2t` or `video/mp4` is served, a transcode's
+  audio targets are ignored (an unknown codec too), a transcode with
+  `videoCodec` `copy` converts nothing and takes no transcode, and the
+  baseline has no audio (`Served.Audio` empty): H.264 within it is a
+  remux. Before, these were refused `target-refused` or `server-busy`.
+  The master playlist's `CODECS` and `BANDWIDTH` of such a copy are
+  filled from its video alone.
+- A copy whose `durationMs` is 0 has an unknown rate, never within a cap
+  (MSFP Media video 3.2, playing 2.2 step 7): a play's `file` or `remux`
+  under a cap is refused `409 delivery-refused`, and the baseline
+  converts its picture. Before, it counted as within.
+- An empty `title` in `progress` or `stop` is refused `400
+  invalid-request`, before the playback's state (MSFP Media playing 3
+  and 4).
+- `gone` keys are kept up to 256 bytes (MSFP Media listing 3.3), as
+  title keys, rather than 128.
 
 ### API
 - `wire.Verifier.OwnMemory`: requests it names (group-pair's) from keys

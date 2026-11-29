@@ -442,6 +442,132 @@
               "sampleRate": 48000
             }
           ]
+        },
+        {
+          "id": "Mute",
+          "parts": 1,
+          "etag": "eMute",
+          "size": 5100000000,
+          "durationMs": 8160000,
+          "video": {
+            "codec": "h264",
+            "codecs": "avc1.640028",
+            "height": 1080,
+            "bitDepth": 8,
+            "colour": {
+              "primaries": 1,
+              "transfer": 1,
+              "matrix": 1
+            }
+          },
+          "audio": null
+        },
+        {
+          "id": "NoDepth",
+          "parts": 1,
+          "etag": "eNoDepth",
+          "size": 5100000000,
+          "durationMs": 8160000,
+          "video": {
+            "codec": "h264",
+            "codecs": "avc1.640028",
+            "height": 1080,
+            "colour": {
+              "primaries": 1,
+              "transfer": 1,
+              "matrix": 1
+            }
+          },
+          "audio": [
+            {
+              "id": "a1",
+              "codec": "aac",
+              "codecs": "mp4a.40.2",
+              "channels": 2,
+              "sampleRate": 48000,
+              "default": true
+            }
+          ]
+        },
+        {
+          "id": "NoCh",
+          "parts": 1,
+          "etag": "eNoCh",
+          "size": 5100000000,
+          "durationMs": 8160000,
+          "video": {
+            "codec": "h264",
+            "codecs": "avc1.640028",
+            "height": 1080,
+            "bitDepth": 8,
+            "colour": {
+              "primaries": 1,
+              "transfer": 1,
+              "matrix": 1
+            }
+          },
+          "audio": [
+            {
+              "id": "a1",
+              "codec": "aac",
+              "codecs": "mp4a.40.2",
+              "sampleRate": 48000
+            }
+          ]
+        },
+        {
+          "id": "NoHz",
+          "parts": 1,
+          "etag": "eNoHz",
+          "size": 5100000000,
+          "durationMs": 8160000,
+          "video": {
+            "codec": "h264",
+            "codecs": "avc1.640028",
+            "height": 1080,
+            "bitDepth": 8,
+            "colour": {
+              "primaries": 1,
+              "transfer": 1,
+              "matrix": 1
+            }
+          },
+          "audio": [
+            {
+              "id": "a1",
+              "codec": "aac",
+              "codecs": "mp4a.40.2",
+              "channels": 2
+            }
+          ]
+        },
+        {
+          "id": "Dur0",
+          "parts": 1,
+          "etag": "eDur0",
+          "size": 5100000000,
+          "durationMs": 0,
+          "video": {
+            "codec": "h264",
+            "codecs": "avc1.640028",
+            "height": 1080,
+            "bitDepth": 8,
+            "colour": {
+              "primaries": 1,
+              "transfer": 1,
+              "matrix": 1
+            }
+          },
+          "audio": [
+            {
+              "id": "a1",
+              "codec": "aac",
+              "codecs": "mp4a.40.2",
+              "channels": 2,
+              "sampleRate": 48000,
+              "default": true
+            }
+          ]
         }
       ],
       "movie/tmdb/949": [
@@ -3214,6 +3340,233 @@
       "output": "{\"id\":\"play_abcdefghijklmnopqrstuvwxyz\",\"ticket\":\"Tk3vQ9xY_-a\",\"protocol\":\"hls\",\"method\":\"transcode\",\"etag\":\"9c1e4f70\",\"positionMs\":0,\"versionId\":\"Hd8kQ2mZ\",\"progressSeconds\":60,\"urls\":[\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/master.m3u8\"]}"
     },
     {
+      "name": "subtitles: 70 entries, the first 64 kept",
+      "asked": {
+        "part": "video",
+        "catalogEtag": "9c1e4f70",
+        "catalogSubtitles": [
+          "s0",
+          "s1",
+          "s2",
+          "s3",
+          "s4",
+          "s5",
+          "s6",
+          "s7",
+          "s8",
+          "s9",
+          "s10",
+          "s11",
+          "s12",
+          "s13",
+          "s14",
+          "s15",
+          "s16",
+          "s17",
+          "s18",
+          "s19",
+          "s20",
+          "s21",
+          "s22",
+          "s23",
+          "s24",
+          "s25",
+          "s26",
+          "s27",
+          "s28",
+          "s29",
+          "s30",
+          "s31",
+          "s32",
+          "s33",
+          "s34",
+          "s35",
+          "s36",
+          "s37",
+          "s38",
+          "s39",
+          "s40",
+          "s41",
+          "s42",
+          "s43",
+          "s44",
+          "s45",
+          "s46",
+          "s47",
+          "s48",
+          "s49",
+          "s50",
+          "s51",
+          "s52",
+          "s53",
+          "s54",
+          "s55",
+          "s56",
+          "s57",
+          "s58",
+          "s59",
+          "s60",
+          "s61",
+          "s62",
+          "s63",
+          "s64",
+          "s65",
+          "s66",
+          "s67",
+          "s68",
+          "s69"
+        ]
+      },
+      "text": "{\"id\":\"play_abcdefghijklmnopqrstuvwxyz\",\"ticket\":\"Tk3vQ9xY_-a\",\"protocol\":\"hls\",\"method\":\"transcode\",\"etag\":\"9c1e4f70\",\"positionMs\":0,\"versionId\":\"Hd8kQ2mZ\",\"subtitles\":[{\"id\":\"s0\",\"form\":\"text\"},{\"id\":\"s1\",\"form\":\"text\"},{\"id\":\"s2\",\"form\":\"text\"},{\"id\":\"s3\",\"form\":\"text\"},{\"id\":\"s4\",\"form\":\"text\"},{\"id\":\"s5\",\"form\":\"text\"},{\"id\":\"s6\",\"form\":\"text\"},{\"id\":\"s7\",\"form\":\"text\"},{\"id\":\"s8\",\"form\":\"text\"},{\"id\":\"s9\",\"form\":\"text\"},{\"id\":\"s10\",\"form\":\"text\"},{\"id\":\"s11\",\"form\":\"text\"},{\"id\":\"s12\",\"form\":\"text\"},{\"id\":\"s13\",\"form\":\"text\"},{\"id\":\"s14\",\"form\":\"text\"},{\"id\":\"s15\",\"form\":\"text\"},{\"id\":\"s16\",\"form\":\"text\"},{\"id\":\"s17\",\"form\":\"text\"},{\"id\":\"s18\",\"form\":\"text\"},{\"id\":\"s19\",\"form\":\"text\"},{\"id\":\"s20\",\"form\":\"text\"},{\"id\":\"s21\",\"form\":\"text\"},{\"id\":\"s22\",\"form\":\"text\"},{\"id\":\"s23\",\"form\":\"text\"},{\"id\":\"s24\",\"form\":\"text\"},{\"id\":\"s25\",\"form\":\"text\"},{\"id\":\"s26\",\"form\":\"text\"},{\"id\":\"s27\",\"form\":\"text\"},{\"id\":\"s28\",\"form\":\"text\"},{\"id\":\"s29\",\"form\":\"text\"},{\"id\":\"s30\",\"form\":\"text\"},{\"id\":\"s31\",\"form\":\"text\"},{\"id\":\"s32\",\"form\":\"text\"},{\"id\":\"s33\",\"form\":\"text\"},{\"id\":\"s34\",\"form\":\"text\"},{\"id\":\"s35\",\"form\":\"text\"},{\"id\":\"s36\",\"form\":\"text\"},{\"id\":\"s37\",\"form\":\"text\"},{\"id\":\"s38\",\"form\":\"text\"},{\"id\":\"s39\",\"form\":\"text\"},{\"id\":\"s40\",\"form\":\"text\"},{\"id\":\"s41\",\"form\":\"text\"},{\"id\":\"s42\",\"form\":\"text\"},{\"id\":\"s43\",\"form\":\"text\"},{\"id\":\"s44\",\"form\":\"text\"},{\"id\":\"s45\",\"form\":\"text\"},{\"id\":\"s46\",\"form\":\"text\"},{\"id\":\"s47\",\"form\":\"text\"},{\"id\":\"s48\",\"form\":\"text\"},{\"id\":\"s49\",\"form\":\"text\"},{\"id\":\"s50\",\"form\":\"text\"},{\"id\":\"s51\",\"form\":\"text\"},{\"id\":\"s52\",\"form\":\"text\"},{\"id\":\"s53\",\"form\":\"text\"},{\"id\":\"s54\",\"form\":\"text\"},{\"id\":\"s55\",\"form\":\"text\"},{\"id\":\"s56\",\"form\":\"text\"},{\"id\":\"s57\",\"form\":\"text\"},{\"id\":\"s58\",\"form\":\"text\"},{\"id\":\"s59\",\"form\":\"text\"},{\"id\":\"s60\",\"form\":\"text\"},{\"id\":\"s61\",\"form\":\"text\"},{\"id\":\"s62\",\"form\":\"text\"},{\"id\":\"s63\",\"form\":\"text\"},{\"id\":\"s64\",\"form\":\"text\"},{\"id\":\"s65\",\"form\":\"text\"},{\"id\":\"s66\",\"form\":\"text\"},{\"id\":\"s67\",\"form\":\"text\"},{\"id\":\"s68\",\"form\":\"text\"},{\"id\":\"s69\",\"form\":\"text\"}]}",
+      "valid": true,
+      "output": "{\"id\":\"play_abcdefghijklmnopqrstuvwxyz\",\"ticket\":\"Tk3vQ9xY_-a\",\"protocol\":\"hls\",\"method\":\"transcode\",\"etag\":\"9c1e4f70\",\"positionMs\":0,\"versionId\":\"Hd8kQ2mZ\",\"progressSeconds\":60,\"subtitles\":[{\"id\":\"s0\",\"form\":\"text\"},{\"id\":\"s1\",\"form\":\"text\"},{\"id\":\"s2\",\"form\":\"text\"},{\"id\":\"s3\",\"form\":\"text\"},{\"id\":\"s4\",\"form\":\"text\"},{\"id\":\"s5\",\"form\":\"text\"},{\"id\":\"s6\",\"form\":\"text\"},{\"id\":\"s7\",\"form\":\"text\"},{\"id\":\"s8\",\"form\":\"text\"},{\"id\":\"s9\",\"form\":\"text\"},{\"id\":\"s10\",\"form\":\"text\"},{\"id\":\"s11\",\"form\":\"text\"},{\"id\":\"s12\",\"form\":\"text\"},{\"id\":\"s13\",\"form\":\"text\"},{\"id\":\"s14\",\"form\":\"text\"},{\"id\":\"s15\",\"form\":\"text\"},{\"id\":\"s16\",\"form\":\"text\"},{\"id\":\"s17\",\"form\":\"text\"},{\"id\":\"s18\",\"form\":\"text\"},{\"id\":\"s19\",\"form\":\"text\"},{\"id\":\"s20\",\"form\":\"text\"},{\"id\":\"s21\",\"form\":\"text\"},{\"id\":\"s22\",\"form\":\"text\"},{\"id\":\"s23\",\"form\":\"text\"},{\"id\":\"s24\",\"form\":\"text\"},{\"id\":\"s25\",\"form\":\"text\"},{\"id\":\"s26\",\"form\":\"text\"},{\"id\":\"s27\",\"form\":\"text\"},{\"id\":\"s28\",\"form\":\"text\"},{\"id\":\"s29\",\"form\":\"text\"},{\"id\":\"s30\",\"form\":\"text\"},{\"id\":\"s31\",\"form\":\"text\"},{\"id\":\"s32\",\"form\":\"text\"},{\"id\":\"s33\",\"form\":\"text\"},{\"id\":\"s34\",\"form\":\"text\"},{\"id\":\"s35\",\"form\":\"text\"},{\"id\":\"s36\",\"form\":\"text\"},{\"id\":\"s37\",\"form\":\"text\"},{\"id\":\"s38\",\"form\":\"text\"},{\"id\":\"s39\",\"form\":\"text\"},{\"id\":\"s40\",\"form\":\"text\"},{\"id\":\"s41\",\"form\":\"text\"},{\"id\":\"s42\",\"form\":\"text\"},{\"id\":\"s43\",\"form\":\"text\"},{\"id\":\"s44\",\"form\":\"text\"},{\"id\":\"s45\",\"form\":\"text\"},{\"id\":\"s46\",\"form\":\"text\"},{\"id\":\"s47\",\"form\":\"text\"},{\"id\":\"s48\",\"form\":\"text\"},{\"id\":\"s49\",\"form\":\"text\"},{\"id\":\"s50\",\"form\":\"text\"},{\"id\":\"s51\",\"form\":\"text\"},{\"id\":\"s52\",\"form\":\"text\"},{\"id\":\"s53\",\"form\":\"text\"},{\"id\":\"s54\",\"form\":\"text\"},{\"id\":\"s55\",\"form\":\"text\"},{\"id\":\"s56\",\"form\":\"text\"},{\"id\":\"s57\",\"form\":\"text\"},{\"id\":\"s58\",\"form\":\"text\"},{\"id\":\"s59\",\"form\":\"text\"},{\"id\":\"s60\",\"form\":\"text\"},{\"id\":\"s61\",\"form\":\"text\"},{\"id\":\"s62\",\"form\":\"text\"},{\"id\":\"s63\",\"form\":\"text\"}],\"urls\":[\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/master.m3u8\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s0\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s1\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s2\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s3\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s4\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s5\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s6\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s7\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s8\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s9\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s10\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s11\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s12\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s13\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s14\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s15\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s16\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s17\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s18\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s19\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s20\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s21\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s22\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s23\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s24\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s25\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s26\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s27\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s28\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s29\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s30\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s31\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s32\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s33\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s34\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s35\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s36\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s37\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s38\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s39\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s40\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s41\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s42\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s43\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s44\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s45\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s46\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s47\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s48\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s49\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s50\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s51\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s52\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s53\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s54\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s55\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s56\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s57\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s58\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s59\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s60\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s61\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s62\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s63\"]}"
+    },
+    {
+      "name": "subtitles: an entry dropped doesn't count toward the 64",
+      "asked": {
+        "part": "video",
+        "catalogEtag": "9c1e4f70",
+        "catalogSubtitles": [
+          "s0",
+          "s1",
+          "s2",
+          "s3",
+          "s4",
+          "s5",
+          "s6",
+          "s7",
+          "s8",
+          "s9",
+          "s10",
+          "s11",
+          "s12",
+          "s13",
+          "s14",
+          "s15",
+          "s16",
+          "s17",
+          "s18",
+          "s19",
+          "s20",
+          "s21",
+          "s22",
+          "s23",
+          "s24",
+          "s25",
+          "s26",
+          "s27",
+          "s28",
+          "s29",
+          "s30",
+          "s31",
+          "s32",
+          "s33",
+          "s34",
+          "s35",
+          "s36",
+          "s37",
+          "s38",
+          "s39",
+          "s40",
+          "s41",
+          "s42",
+          "s43",
+          "s44",
+          "s45",
+          "s46",
+          "s47",
+          "s48",
+          "s49",
+          "s50",
+          "s51",
+          "s52",
+          "s53",
+          "s54",
+          "s55",
+          "s56",
+          "s57",
+          "s58",
+          "s59",
+          "s60",
+          "s61",
+          "s62",
+          "s63",
+          "s64",
+          "s65",
+          "s66",
+          "s67",
+          "s68",
+          "s69"
+        ]
+      },
+      "text": "{\"id\":\"play_abcdefghijklmnopqrstuvwxyz\",\"ticket\":\"Tk3vQ9xY_-a\",\"protocol\":\"hls\",\"method\":\"transcode\",\"etag\":\"9c1e4f70\",\"positionMs\":0,\"versionId\":\"Hd8kQ2mZ\",\"subtitles\":[{\"id\":\"s99\",\"form\":\"text\"},{\"id\":\"s0\",\"form\":\"text\"},{\"id\":\"s1\",\"form\":\"text\"},{\"id\":\"s2\",\"form\":\"text\"},{\"id\":\"s3\",\"form\":\"text\"},{\"id\":\"s4\",\"form\":\"text\"},{\"id\":\"s5\",\"form\":\"text\"},{\"id\":\"s6\",\"form\":\"text\"},{\"id\":\"s7\",\"form\":\"text\"},{\"id\":\"s8\",\"form\":\"text\"},{\"id\":\"s9\",\"form\":\"text\"},{\"id\":\"s10\",\"form\":\"text\"},{\"id\":\"s11\",\"form\":\"text\"},{\"id\":\"s12\",\"form\":\"text\"},{\"id\":\"s13\",\"form\":\"text\"},{\"id\":\"s14\",\"form\":\"text\"},{\"id\":\"s15\",\"form\":\"text\"},{\"id\":\"s16\",\"form\":\"text\"},{\"id\":\"s17\",\"form\":\"text\"},{\"id\":\"s18\",\"form\":\"text\"},{\"id\":\"s19\",\"form\":\"text\"},{\"id\":\"s20\",\"form\":\"text\"},{\"id\":\"s21\",\"form\":\"text\"},{\"id\":\"s22\",\"form\":\"text\"},{\"id\":\"s23\",\"form\":\"text\"},{\"id\":\"s24\",\"form\":\"text\"},{\"id\":\"s25\",\"form\":\"text\"},{\"id\":\"s26\",\"form\":\"text\"},{\"id\":\"s27\",\"form\":\"text\"},{\"id\":\"s28\",\"form\":\"text\"},{\"id\":\"s29\",\"form\":\"text\"},{\"id\":\"s30\",\"form\":\"text\"},{\"id\":\"s31\",\"form\":\"text\"},{\"id\":\"s32\",\"form\":\"text\"},{\"id\":\"s33\",\"form\":\"text\"},{\"id\":\"s34\",\"form\":\"text\"},{\"id\":\"s35\",\"form\":\"text\"},{\"id\":\"s36\",\"form\":\"text\"},{\"id\":\"s37\",\"form\":\"text\"},{\"id\":\"s38\",\"form\":\"text\"},{\"id\":\"s39\",\"form\":\"text\"},{\"id\":\"s40\",\"form\":\"text\"},{\"id\":\"s41\",\"form\":\"text\"},{\"id\":\"s42\",\"form\":\"text\"},{\"id\":\"s43\",\"form\":\"text\"},{\"id\":\"s44\",\"form\":\"text\"},{\"id\":\"s45\",\"form\":\"text\"},{\"id\":\"s46\",\"form\":\"text\"},{\"id\":\"s47\",\"form\":\"text\"},{\"id\":\"s48\",\"form\":\"text\"},{\"id\":\"s49\",\"form\":\"text\"},{\"id\":\"s50\",\"form\":\"text\"},{\"id\":\"s51\",\"form\":\"text\"},{\"id\":\"s52\",\"form\":\"text\"},{\"id\":\"s53\",\"form\":\"text\"},{\"id\":\"s54\",\"form\":\"text\"},{\"id\":\"s55\",\"form\":\"text\"},{\"id\":\"s56\",\"form\":\"text\"},{\"id\":\"s57\",\"form\":\"text\"},{\"id\":\"s58\",\"form\":\"text\"},{\"id\":\"s59\",\"form\":\"text\"},{\"id\":\"s60\",\"form\":\"text\"},{\"id\":\"s61\",\"form\":\"text\"},{\"id\":\"s62\",\"form\":\"text\"},{\"id\":\"s63\",\"form\":\"text\"},{\"id\":\"s64\",\"form\":\"text\"}]}",
+      "valid": true,
+      "output": "{\"id\":\"play_abcdefghijklmnopqrstuvwxyz\",\"ticket\":\"Tk3vQ9xY_-a\",\"protocol\":\"hls\",\"method\":\"transcode\",\"etag\":\"9c1e4f70\",\"positionMs\":0,\"versionId\":\"Hd8kQ2mZ\",\"progressSeconds\":60,\"subtitles\":[{\"id\":\"s0\",\"form\":\"text\"},{\"id\":\"s1\",\"form\":\"text\"},{\"id\":\"s2\",\"form\":\"text\"},{\"id\":\"s3\",\"form\":\"text\"},{\"id\":\"s4\",\"form\":\"text\"},{\"id\":\"s5\",\"form\":\"text\"},{\"id\":\"s6\",\"form\":\"text\"},{\"id\":\"s7\",\"form\":\"text\"},{\"id\":\"s8\",\"form\":\"text\"},{\"id\":\"s9\",\"form\":\"text\"},{\"id\":\"s10\",\"form\":\"text\"},{\"id\":\"s11\",\"form\":\"text\"},{\"id\":\"s12\",\"form\":\"text\"},{\"id\":\"s13\",\"form\":\"text\"},{\"id\":\"s14\",\"form\":\"text\"},{\"id\":\"s15\",\"form\":\"text\"},{\"id\":\"s16\",\"form\":\"text\"},{\"id\":\"s17\",\"form\":\"text\"},{\"id\":\"s18\",\"form\":\"text\"},{\"id\":\"s19\",\"form\":\"text\"},{\"id\":\"s20\",\"form\":\"text\"},{\"id\":\"s21\",\"form\":\"text\"},{\"id\":\"s22\",\"form\":\"text\"},{\"id\":\"s23\",\"form\":\"text\"},{\"id\":\"s24\",\"form\":\"text\"},{\"id\":\"s25\",\"form\":\"text\"},{\"id\":\"s26\",\"form\":\"text\"},{\"id\":\"s27\",\"form\":\"text\"},{\"id\":\"s28\",\"form\":\"text\"},{\"id\":\"s29\",\"form\":\"text\"},{\"id\":\"s30\",\"form\":\"text\"},{\"id\":\"s31\",\"form\":\"text\"},{\"id\":\"s32\",\"form\":\"text\"},{\"id\":\"s33\",\"form\":\"text\"},{\"id\":\"s34\",\"form\":\"text\"},{\"id\":\"s35\",\"form\":\"text\"},{\"id\":\"s36\",\"form\":\"text\"},{\"id\":\"s37\",\"form\":\"text\"},{\"id\":\"s38\",\"form\":\"text\"},{\"id\":\"s39\",\"form\":\"text\"},{\"id\":\"s40\",\"form\":\"text\"},{\"id\":\"s41\",\"form\":\"text\"},{\"id\":\"s42\",\"form\":\"text\"},{\"id\":\"s43\",\"form\":\"text\"},{\"id\":\"s44\",\"form\":\"text\"},{\"id\":\"s45\",\"form\":\"text\"},{\"id\":\"s46\",\"form\":\"text\"},{\"id\":\"s47\",\"form\":\"text\"},{\"id\":\"s48\",\"form\":\"text\"},{\"id\":\"s49\",\"form\":\"text\"},{\"id\":\"s50\",\"form\":\"text\"},{\"id\":\"s51\",\"form\":\"text\"},{\"id\":\"s52\",\"form\":\"text\"},{\"id\":\"s53\",\"form\":\"text\"},{\"id\":\"s54\",\"form\":\"text\"},{\"id\":\"s55\",\"form\":\"text\"},{\"id\":\"s56\",\"form\":\"text\"},{\"id\":\"s57\",\"form\":\"text\"},{\"id\":\"s58\",\"form\":\"text\"},{\"id\":\"s59\",\"form\":\"text\"},{\"id\":\"s60\",\"form\":\"text\"},{\"id\":\"s61\",\"form\":\"text\"},{\"id\":\"s62\",\"form\":\"text\"},{\"id\":\"s63\",\"form\":\"text\"}],\"urls\":[\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/master.m3u8\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s0\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s1\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s2\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s3\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s4\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s5\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s6\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s7\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s8\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s9\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s10\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s11\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s12\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s13\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s14\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s15\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s16\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s17\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s18\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s19\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s20\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s21\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s22\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s23\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s24\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s25\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s26\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s27\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s28\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s29\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s30\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s31\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s32\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s33\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s34\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s35\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s36\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s37\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s38\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s39\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s40\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s41\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s42\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s43\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s44\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s45\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s46\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s47\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s48\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s49\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s50\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s51\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s52\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s53\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s54\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s55\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s56\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s57\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s58\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s59\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s60\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s61\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s62\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s63\"]}"
+    },
+    {
+      "name": "subtitles: formats of section 5.4's table, their forms kept",
+      "asked": {
+        "part": "video",
+        "catalogEtag": "9c1e4f70",
+        "catalogSubtitles": [
+          "s4",
+          "s5",
+          "s6",
+          "s7"
+        ],
+        "catalogFormats": {
+          "s4": "subrip",
+          "s5": "ass",
+          "s6": "hdmv_pgs_subtitle"
+        }
+      },
+      "text": "{\"id\":\"play_abcdefghijklmnopqrstuvwxyz\",\"ticket\":\"Tk3vQ9xY_-a\",\"protocol\":\"hls\",\"method\":\"transcode\",\"etag\":\"9c1e4f70\",\"positionMs\":0,\"versionId\":\"Hd8kQ2mZ\",\"subtitles\":[{\"id\":\"s4\",\"form\":\"text\"},{\"id\":\"s5\",\"form\":\"text\",\"ass\":true},{\"id\":\"s6\",\"form\":\"picture\"},{\"id\":\"s7\",\"form\":\"picture\"}]}",
+      "valid": true,
+      "output": "{\"id\":\"play_abcdefghijklmnopqrstuvwxyz\",\"ticket\":\"Tk3vQ9xY_-a\",\"protocol\":\"hls\",\"method\":\"transcode\",\"etag\":\"9c1e4f70\",\"positionMs\":0,\"versionId\":\"Hd8kQ2mZ\",\"progressSeconds\":60,\"subtitles\":[{\"id\":\"s4\",\"form\":\"text\"},{\"id\":\"s5\",\"form\":\"text\",\"ass\":true},{\"id\":\"s6\",\"form\":\"picture\"},{\"id\":\"s7\",\"form\":\"picture\"}],\"urls\":[\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/master.m3u8\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s4\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s5\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/ass/s5\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/pictures/s6\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/pictures/s7\"]}"
+    },
+    {
+      "name": "subtitles: another form than section 5.4's table for its format, dropped alone; a format it doesn't list takes any",
+      "asked": {
+        "part": "video",
+        "catalogEtag": "9c1e4f70",
+        "catalogSubtitles": [
+          "s4",
+          "s5",
+          "s6",
+          "s7"
+        ],
+        "catalogFormats": {
+          "s4": "subrip",
+          "s5": "ass",
+          "s6": "hdmv_pgs_subtitle"
+        }
+      },
+      "text": "{\"id\":\"play_abcdefghijklmnopqrstuvwxyz\",\"ticket\":\"Tk3vQ9xY_-a\",\"protocol\":\"hls\",\"method\":\"transcode\",\"etag\":\"9c1e4f70\",\"positionMs\":0,\"versionId\":\"Hd8kQ2mZ\",\"subtitles\":[{\"id\":\"s4\",\"form\":\"picture\"},{\"id\":\"s5\",\"form\":\"text\"},{\"id\":\"s6\",\"form\":\"text\"},{\"id\":\"s7\",\"form\":\"text\",\"ass\":true}]}",
+      "valid": true,
+      "output": "{\"id\":\"play_abcdefghijklmnopqrstuvwxyz\",\"ticket\":\"Tk3vQ9xY_-a\",\"protocol\":\"hls\",\"method\":\"transcode\",\"etag\":\"9c1e4f70\",\"positionMs\":0,\"versionId\":\"Hd8kQ2mZ\",\"progressSeconds\":60,\"subtitles\":[{\"id\":\"s7\",\"form\":\"text\",\"ass\":true}],\"urls\":[\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/master.m3u8\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s7\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/ass/s7\"]}"
+    },
+    {
+      "name": "subtitles: subrip with ass true, not its table's: dropped",
+      "asked": {
+        "part": "video",
+        "catalogEtag": "9c1e4f70",
+        "catalogSubtitles": [
+          "s4",
+          "s5",
+          "s6",
+          "s7"
+        ],
+        "catalogFormats": {
+          "s4": "subrip",
+          "s5": "ass",
+          "s6": "hdmv_pgs_subtitle"
+        }
+      },
+      "text": "{\"id\":\"play_abcdefghijklmnopqrstuvwxyz\",\"ticket\":\"Tk3vQ9xY_-a\",\"protocol\":\"hls\",\"method\":\"transcode\",\"etag\":\"9c1e4f70\",\"positionMs\":0,\"versionId\":\"Hd8kQ2mZ\",\"subtitles\":[{\"id\":\"s4\",\"form\":\"text\",\"ass\":true},{\"id\":\"s5\",\"form\":\"text\",\"ass\":true}]}",
+      "valid": true,
+      "output": "{\"id\":\"play_abcdefghijklmnopqrstuvwxyz\",\"ticket\":\"Tk3vQ9xY_-a\",\"protocol\":\"hls\",\"method\":\"transcode\",\"etag\":\"9c1e4f70\",\"positionMs\":0,\"versionId\":\"Hd8kQ2mZ\",\"progressSeconds\":60,\"subtitles\":[{\"id\":\"s5\",\"form\":\"text\",\"ass\":true}],\"urls\":[\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/master.m3u8\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/subtitles/s5\",\"https://a.example.org/api/v1/stream/Tk3vQ9xY_-a/ass/s5\"]}"
+    },
+    {
       "name": "fontCount 0",
       "asked": {
         "part": "video",
@@ -4353,6 +4706,87 @@
       "valid": true,
       "status": 200,
       "output": "{\"title\":\"movie/tmdb/949\",\"purpose\":\"play\",\"delivery\":\"transcode\",\"transcode\":{\"videoCodec\":\"h264\",\"audioCodec\":\"aac\",\"audioChannels\":2,\"range\":\"sdr\"},\"versionId\":\"Lw3pX9cJ\",\"audioTrack\":\"a1\",\"startPositionMs\":0,\"counts\":\"streams\",\"transcodes\":\"carrier and source\",\"progressSeconds\":60,\"idleSeconds\":120}"
+    },
+    {
+      "name": "no audio track, remux to video/mp2t: its video alone carried",
+      "call": "play",
+      "text": "{\"title\":\"movie/tmdb/550\",\"versionId\":\"Mute\",\"delivery\":\"remux\",\"mediaType\":\"video/mp2t\"}",
+      "valid": true,
+      "status": 200,
+      "output": "{\"title\":\"movie/tmdb/550\",\"purpose\":\"play\",\"delivery\":\"remux\",\"mediaType\":\"video/mp2t\",\"versionId\":\"Mute\",\"startPositionMs\":0,\"counts\":\"streams\",\"progressSeconds\":60,\"idleSeconds\":120}"
+    },
+    {
+      "name": "no audio track, remux to video/mp4",
+      "call": "play",
+      "text": "{\"title\":\"movie/tmdb/550\",\"versionId\":\"Mute\",\"delivery\":\"remux\",\"mediaType\":\"video/mp4\"}",
+      "valid": true,
+      "status": 200,
+      "output": "{\"title\":\"movie/tmdb/550\",\"purpose\":\"play\",\"delivery\":\"remux\",\"mediaType\":\"video/mp4\",\"versionId\":\"Mute\",\"startPositionMs\":0,\"counts\":\"streams\",\"progressSeconds\":60,\"idleSeconds\":120}"
+    },
+    {
+      "name": "no audio track, file",
+      "call": "play",
+      "text": "{\"title\":\"movie/tmdb/550\",\"versionId\":\"Mute\",\"delivery\":\"file\"}",
+      "valid": true,
+      "status": 200,
+      "output": "{\"title\":\"movie/tmdb/550\",\"purpose\":\"play\",\"delivery\":\"file\",\"versionId\":\"Mute\",\"startPositionMs\":0,\"counts\":\"streams\",\"progressSeconds\":60,\"idleSeconds\":120}"
+    },
+    {
+      "name": "no audio track, transcode with videoCodec copy: nothing converted, no transcode taken",
+      "call": "play",
+      "inUse": {
+        "streams": 0,
+        "transcodes": 1,
+        "downloads": 0,
+        "downloadsToday": 0,
+        "serverTranscodesFree": 0
+      },
+      "text": "{\"title\":\"movie/tmdb/550\",\"versionId\":\"Mute\",\"delivery\":\"transcode\",\"transcode\":{\"videoCodec\":\"copy\"}}",
+      "valid": true,
+      "status": 200,
+      "output": "{\"title\":\"movie/tmdb/550\",\"purpose\":\"play\",\"delivery\":\"transcode\",\"transcode\":{\"videoCodec\":\"copy\"},\"versionId\":\"Mute\",\"startPositionMs\":0,\"counts\":\"streams\",\"progressSeconds\":60,\"idleSeconds\":120}"
+    },
+    {
+      "name": "no audio track, transcode: audio targets ignored, an unknown one too",
+      "call": "play",
+      "text": "{\"title\":\"movie/tmdb/550\",\"versionId\":\"Mute\",\"delivery\":\"transcode\",\"transcode\":{\"audioCodec\":\"vorbis\",\"audioChannels\":6}}",
+      "valid": true,
+      "status": 200,
+      "output": "{\"title\":\"movie/tmdb/550\",\"purpose\":\"play\",\"delivery\":\"transcode\",\"transcode\":{\"videoCodec\":\"h264\",\"range\":\"sdr\"},\"versionId\":\"Mute\",\"startPositionMs\":0,\"counts\":\"streams\",\"transcodes\":\"carrier and source\",\"progressSeconds\":60,\"idleSeconds\":120}"
+    },
+    {
+      "name": "durationMs 0, file with no cap: served",
+      "call": "play",
+      "text": "{\"title\":\"movie/tmdb/550\",\"versionId\":\"Dur0\",\"delivery\":\"file\"}",
+      "valid": true,
+      "status": 200,
+      "output": "{\"title\":\"movie/tmdb/550\",\"purpose\":\"play\",\"delivery\":\"file\",\"versionId\":\"Dur0\",\"audioTrack\":\"a1\",\"startPositionMs\":0,\"counts\":\"streams\",\"progressSeconds\":60,\"idleSeconds\":120}"
+    },
+    {
+      "name": "durationMs 0, file under a cap: its rate unknown, 409 delivery-refused",
+      "call": "play",
+      "text": "{\"title\":\"movie/tmdb/550\",\"versionId\":\"Dur0\",\"delivery\":\"file\",\"maxBitrateKbps\":100000}",
+      "valid": false,
+      "status": 409,
+      "type": "delivery-refused",
+      "reason": "the copy's overall rate is above the cap"
+    },
+    {
+      "name": "durationMs 0, remux under a cap: its rate unknown, 409 delivery-refused",
+      "call": "play",
+      "text": "{\"title\":\"movie/tmdb/550\",\"versionId\":\"Dur0\",\"delivery\":\"remux\",\"mediaType\":\"video/mp2t\",\"maxBitrateKbps\":100000}",
+      "valid": false,
+      "status": 409,
+      "type": "delivery-refused",
+      "reason": "the copy's overall rate is above the cap"
+    },
+    {
+      "name": "durationMs 0, a download as file: no bitrate cap, served",
+      "call": "play",
+      "text": "{\"title\":\"movie/tmdb/550\",\"versionId\":\"Dur0\",\"purpose\":\"download\",\"delivery\":\"file\"}",
+      "valid": true,
+      "status": 200,
+      "output": "{\"title\":\"movie/tmdb/550\",\"purpose\":\"download\",\"delivery\":\"file\",\"versionId\":\"Dur0\",\"audioTrack\":\"a1\",\"startPositionMs\":0,\"speedCapKbps\":20000,\"counts\":\"downloads\",\"ticketSeconds\":86400}"
     }
   ],
   "baseline": [
@@ -4569,6 +5003,69 @@
       "valid": true,
       "status": 200,
       "output": "{\"title\":\"track/mb/0c000000-0000-4000-8000-000000000003\",\"purpose\":\"play\",\"baseline\":{\"audio\":\"aac\",\"method\":\"transcode\"},\"versionId\":\"Vq3kM0aZ7pXc\",\"audioTrack\":\"a0\",\"startPositionMs\":0,\"counts\":\"streams\",\"transcodes\":\"carrier and source\",\"progressSeconds\":60,\"idleSeconds\":120}"
+    },
+    {
+      "name": "no audio track, H.264 within: the video left unchanged, a remux, no transcode taken",
+      "call": "play",
+      "inUse": {
+        "streams": 0,
+        "transcodes": 1,
+        "downloads": 0,
+        "downloadsToday": 0,
+        "serverTranscodesFree": 0
+      },
+      "text": "{\"title\":\"movie/tmdb/550\",\"versionId\":\"Mute\"}",
+      "valid": true,
+      "status": 200,
+      "output": "{\"title\":\"movie/tmdb/550\",\"purpose\":\"play\",\"baseline\":{\"video\":\"copy\",\"method\":\"remux\"},\"versionId\":\"Mute\",\"startPositionMs\":0,\"counts\":\"streams\",\"progressSeconds\":60,\"idleSeconds\":120}"
+    },
+    {
+      "name": "no audio track, above the cap (5,000 kbit/s, a cap of 4,999): the picture converted",
+      "call": "play",
+      "text": "{\"title\":\"movie/tmdb/550\",\"versionId\":\"Mute\",\"maxBitrateKbps\":4999}",
+      "valid": true,
+      "status": 200,
+      "output": "{\"title\":\"movie/tmdb/550\",\"purpose\":\"play\",\"baseline\":{\"video\":\"h264\",\"method\":\"transcode\"},\"versionId\":\"Mute\",\"startPositionMs\":0,\"bitrateCapKbps\":4999,\"counts\":\"streams\",\"transcodes\":\"carrier and source\",\"progressSeconds\":60,\"idleSeconds\":120}"
+    },
+    {
+      "name": "no bitDepth: not known to be 8-bit, the picture converted",
+      "call": "play",
+      "text": "{\"title\":\"movie/tmdb/550\",\"versionId\":\"NoDepth\"}",
+      "valid": true,
+      "status": 200,
+      "output": "{\"title\":\"movie/tmdb/550\",\"purpose\":\"play\",\"baseline\":{\"video\":\"h264\",\"audio\":\"copy\",\"method\":\"transcode\"},\"versionId\":\"NoDepth\",\"audioTrack\":\"a1\",\"startPositionMs\":0,\"counts\":\"streams\",\"transcodes\":\"carrier and source\",\"progressSeconds\":60,\"idleSeconds\":120}"
+    },
+    {
+      "name": "no channels: not known to be within, the audio converted",
+      "call": "play",
+      "text": "{\"title\":\"movie/tmdb/550\",\"versionId\":\"NoCh\"}",
+      "valid": true,
+      "status": 200,
+      "output": "{\"title\":\"movie/tmdb/550\",\"purpose\":\"play\",\"baseline\":{\"video\":\"copy\",\"audio\":\"aac\",\"method\":\"transcode\"},\"versionId\":\"NoCh\",\"audioTrack\":\"a1\",\"startPositionMs\":0,\"counts\":\"streams\",\"transcodes\":\"carrier and source\",\"progressSeconds\":60,\"idleSeconds\":120}"
+    },
+    {
+      "name": "no sampleRate: not known to be within, the audio converted",
+      "call": "play",
+      "text": "{\"title\":\"movie/tmdb/550\",\"versionId\":\"NoHz\"}",
+      "valid": true,
+      "status": 200,
+      "output": "{\"title\":\"movie/tmdb/550\",\"purpose\":\"play\",\"baseline\":{\"video\":\"copy\",\"audio\":\"aac\",\"method\":\"transcode\"},\"versionId\":\"NoHz\",\"audioTrack\":\"a1\",\"startPositionMs\":0,\"counts\":\"streams\",\"transcodes\":\"carrier and source\",\"progressSeconds\":60,\"idleSeconds\":120}"
+    },
+    {
+      "name": "durationMs 0 with no cap: within, left unchanged",
+      "call": "play",
+      "text": "{\"title\":\"movie/tmdb/550\",\"versionId\":\"Dur0\"}",
+      "valid": true,
+      "status": 200,
+      "output": "{\"title\":\"movie/tmdb/550\",\"purpose\":\"play\",\"baseline\":{\"video\":\"copy\",\"audio\":\"copy\",\"method\":\"remux\"},\"versionId\":\"Dur0\",\"audioTrack\":\"a1\",\"startPositionMs\":0,\"counts\":\"streams\",\"progressSeconds\":60,\"idleSeconds\":120}"
+    },
+    {
+      "name": "durationMs 0 under a cap: its rate unknown, never within the cap, the picture converted",
+      "call": "play",
+      "text": "{\"title\":\"movie/tmdb/550\",\"versionId\":\"Dur0\",\"maxBitrateKbps\":100000}",
+      "valid": true,
+      "status": 200,
+      "output": "{\"title\":\"movie/tmdb/550\",\"purpose\":\"play\",\"baseline\":{\"video\":\"h264\",\"audio\":\"copy\",\"method\":\"transcode\"},\"versionId\":\"Dur0\",\"audioTrack\":\"a1\",\"startPositionMs\":0,\"bitrateCapKbps\":100000,\"counts\":\"streams\",\"transcodes\":\"carrier and source\",\"progressSeconds\":60,\"idleSeconds\":120}"
     }
   ],
   "queueEntries": [
@@ -5364,6 +5861,45 @@
       "reason": "paused isn't a boolean"
     },
     {
+      "name": "an empty title of an unknown playback: 400 (a malformed body, before the state)",
+      "call": "progress",
+      "playback": {
+        "state": "unknown"
+      },
+      "text": "{\"id\":\"play_abcdefghijklmnopqrstuvwxyz\",\"title\":\"\"}",
+      "valid": false,
+      "status": 400,
+      "type": "invalid-request",
+      "reason": "title is empty"
+    },
+    {
+      "name": "an empty title of an ended playback: 400",
+      "call": "progress",
+      "playback": {
+        "state": "ended",
+        "purpose": "play",
+        "title": "movie/tmdb/949",
+        "playedAt": 1795129200
+      },
+      "text": "{\"id\":\"play_abcdefghijklmnopqrstuvwxyz\",\"title\":\"\"}",
+      "valid": false,
+      "status": 400,
+      "type": "invalid-request",
+      "reason": "title is empty"
+    },
+    {
+      "name": "stop with an empty title of an unknown playback: 400",
+      "call": "stop",
+      "playback": {
+        "state": "unknown"
+      },
+      "text": "{\"id\":\"play_abcdefghijklmnopqrstuvwxyz\",\"title\":\"\"}",
+      "valid": false,
+      "status": 400,
+      "type": "invalid-request",
+      "reason": "title is empty"
+    },
+    {
       "name": "paused as a number: 400",
       "call": "progress",
       "playback": {
@@ -5956,7 +6492,7 @@
       "valid": false,
       "status": 400,
       "type": "invalid-request",
-      "reason": "title is neither the playback's title nor one of its queue"
+      "reason": "title is empty"
     },
     {
       "name": "a film with its own title",

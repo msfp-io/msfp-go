@@ -324,7 +324,7 @@ func TestTitleRequestVectors(t *testing.T) {
 		} `json:"titleRequests"`
 	}
 	readVectors(t, "media/v0/listing.json", &v)
-	if len(v.Requests) != 48 || len(v.Offer.Titles) == 0 {
+	if len(v.Requests) != 50 || len(v.Offer.Titles) == 0 {
 		t.Fatal("not every case read")
 	}
 	type listed struct {

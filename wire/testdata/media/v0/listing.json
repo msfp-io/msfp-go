@@ -617,6 +617,30 @@
       "reason": "libraries isn't an array of strings"
     },
     {
+      "name": "libraries with a null entry: 404",
+      "parts": [
+        "video",
+        "music"
+      ],
+      "body": "{\"libraries\":[null]}",
+      "valid": false,
+      "status": 404,
+      "type": "not-found",
+      "reason": "libraries isn't an array of strings"
+    },
+    {
+      "name": "libraries with a null beside a library: 404",
+      "parts": [
+        "video",
+        "music"
+      ],
+      "body": "{\"libraries\":[null,\"Lf1\"]}",
+      "valid": false,
+      "status": 404,
+      "type": "not-found",
+      "reason": "libraries isn't an array of strings"
+    },
+    {
       "name": "libraries null: 404",
       "parts": [
         "video",
