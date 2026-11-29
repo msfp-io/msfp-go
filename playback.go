@@ -558,6 +558,20 @@ func (e *Engine) play(req *request) response {
 		return refuse(probInternal)
 	}
 	if len(copies) == 0 {
+		// gone when it was sent to this peer and is no longer held for it
+		// (MSFP Media playing 2.2 step 3, base 4), else not-found: a peer
+		// never learns of a title it couldn't see.
+		var told []string
+		if err := e.cfg.Store.Read(ctx, func(tx Tx) error {
+			var err error
+			told, err = tx.Sent(p.ID, []string{in.Title})
+			return err
+		}); err != nil {
+			return refuse(probInternal)
+		}
+		if len(told) > 0 {
+			return refuse(probGone)
+		}
 		return refuse(probNotFound)
 	}
 	// 4. The copy (the one versionId names, else the first, the host's

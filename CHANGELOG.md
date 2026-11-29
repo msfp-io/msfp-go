@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- A play of a title this server sent to the peer and no longer holds for
+  it is refused `404 gone`, not `404 not-found` (MSFP Media playing 2.2
+  step 3, base 4); the peer then drops the title and reads the titles
+  again. A title never sent to that peer (never held, or in a library not
+  offered to it) stays `not-found`, so it learns of no title it couldn't
+  see. The record is the catalog's own (`Tx.Sent`).
+
 ## v0.11.0 (2026-11-28): MSFP Media's vectors split and the owner's decisions of 2026-11-28
 
 ### Changed

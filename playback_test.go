@@ -836,3 +836,40 @@ func TestStartedMethodAsDecided(t *testing.T) {
 		t.Errorf("the transcode decided: %+v %v", pb, err)
 	}
 }
+
+// A title sent to the peer and then removed: 404 gone (MSFP Media playing
+// 2.2 step 3, base 4); one never sent to it (in a library not offered, or
+// never held): 404 not-found, so it learns of none.
+func TestPlayOfTitleNoLongerHeld(t *testing.T) {
+	ctx := context.Background()
+	h := newFakeHost()
+	h.libs = []msfp.Library{{ID: "films", Name: "Films"}, {ID: "kept", Name: "Not offered"}}
+	h.film("films", "movie/tmdb/1", "en")
+	h.film("films", "movie/tmdb/2", "en")
+	s := newSharing(t, h, msfp.Config{}, msfp.Config{})
+	if err := s.a.eng.SetOffers(ctx, s.onA.ID, []string{"films"}); err != nil {
+		t.Fatal(err)
+	}
+	h.film("kept", "movie/tmdb/9", "en")
+	s.a.eng.CatalogChanged()
+	if _, err := s.b.eng.ReadNow(ctx, s.onB.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.remove("movie/tmdb/1")
+	h.remove("movie/tmdb/9")
+	for _, c := range []struct{ key, typ string }{
+		{"movie/tmdb/1", "gone"}, {"movie/tmdb/9", "not-found"}, {"movie/tmdb/5", "not-found"},
+	} {
+		_, err := s.b.eng.Play(ctx, s.onB.ID, msfp.PlayRequest{Title: c.key})
+		if err == nil {
+			t.Fatalf("%s: played", c.key)
+		}
+		if c.typ == "gone" && !errors.Is(err, msfp.ErrGone) {
+			t.Errorf("%s: %v, not ErrGone", c.key, err)
+		}
+		x := s.a.exchanges("play")
+		if last := x[len(x)-1]; last.status != 404 || !strings.Contains(last.resBody, `"type":"`+c.typ+`"`) {
+			t.Errorf("%s: %d %s, not 404 %s", c.key, last.status, last.resBody, c.typ)
+		}
+	}
+}

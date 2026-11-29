@@ -147,6 +147,7 @@ type problemType string
 
 const (
 	probNotFound     problemType = wire.ProblemNotFound
+	probGone         problemType = wire.ProblemGone
 	probNotSupported problemType = wire.ProblemNotSupported
 	probInvalid      problemType = wire.ProblemInvalid
 	probRotation     problemType = wire.ProblemRotationRefused
