@@ -135,3 +135,61 @@ func TestForgotten(t *testing.T) {
 		return nil
 	})
 }
+
+// A whole-list reading staged (msfp.ReadingTx): the titles kept stay as
+// they were until it is committed; then the staged ones are the titles,
+// and nothing stays staged; what is dropped is dropped of every reading.
+func TestStagedReading(t *testing.T) {
+	ctx := context.Background()
+	st := memory.New()
+	film := func(key string) msfp.Title {
+		return &msfp.VideoTitle{TitleCommon: msfp.TitleCommon{Key: key, Kind: "movie", Libraries: []string{"l"}}}
+	}
+	count := func() int {
+		n := -1
+		st.Read(ctx, func(tx msfp.Tx) error {
+			var err error
+			n, err = tx.(msfp.ReadingTx).CountPeerTitles("p")
+			return err
+		})
+		return n
+	}
+	update := func(fn func(tx msfp.Tx, rt msfp.ReadingTx) error) {
+		t.Helper()
+		if err := st.Update(ctx, func(tx msfp.Tx) error { return fn(tx, tx.(msfp.ReadingTx)) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	update(func(tx msfp.Tx, _ msfp.ReadingTx) error {
+		return tx.PutPeerTitles("p", 1, []msfp.Title{film("a"), film("b")})
+	})
+	update(func(_ msfp.Tx, rt msfp.ReadingTx) error {
+		return rt.StagePeerTitles("p", 2, []msfp.Title{film("b"), film("c")})
+	})
+	update(func(_ msfp.Tx, rt msfp.ReadingTx) error { return rt.StagePeerTitles("p", 2, []msfp.Title{film("d")}) })
+	if n := count(); n != 2 {
+		t.Errorf("%d titles kept while staged", n)
+	}
+	// A failed reading's pages dropped: nothing of them is committed.
+	update(func(_ msfp.Tx, rt msfp.ReadingTx) error { return rt.DropStaged("p") })
+	update(func(_ msfp.Tx, rt msfp.ReadingTx) error {
+		return rt.StagePeerTitles("p", 3, []msfp.Title{film("b"), film("e")})
+	})
+	update(func(_ msfp.Tx, rt msfp.ReadingTx) error { return rt.CommitReading("p", 3) })
+	st.Read(ctx, func(tx msfp.Tx) error {
+		titles, err := tx.PeerTitles("p", "", 10)
+		var keys []string
+		for _, ti := range titles {
+			keys = append(keys, ti.Common().Key)
+		}
+		if err != nil || len(keys) != 2 || keys[0] != "b" || keys[1] != "e" {
+			t.Errorf("after the commit: %v %v", keys, err)
+		}
+		return nil
+	})
+	// Committing again, with nothing staged: an empty whole list.
+	update(func(_ msfp.Tx, rt msfp.ReadingTx) error { return rt.CommitReading("p", 4) })
+	if n := count(); n != 0 {
+		t.Errorf("%d titles after an empty whole list", n)
+	}
+}

@@ -387,6 +387,26 @@ type offeredCopy struct {
 
 func (c offeredCopy) id() string { return c.copy.ID }
 
+// notHeld is the refusal of a call naming a title the peer may not be
+// given now: 404 gone when it was sent to this peer and is no longer held
+// for it (MSFP Media base 4, playing 2.2 step 3), else 404 not-found, so
+// that a peer never learns of a title it couldn't see. The record is the
+// catalog's own (Tx.Sent). play, image, previews and lyrics answer so.
+func (e *Engine) notHeld(ctx context.Context, p *PeerRecord, key string) response {
+	var told []string
+	if err := e.cfg.Store.Read(ctx, func(tx Tx) error {
+		var err error
+		told, err = tx.Sent(p.ID, []string{key})
+		return err
+	}); err != nil {
+		return refuse(probInternal)
+	}
+	if len(told) > 0 {
+		return refuse(probGone)
+	}
+	return refuse(probNotFound)
+}
+
 // offeredCopies are the copies of exactly that title the peer may play
 // here, as the catalog sends them to it (MSFP Media playing 2.2, step
 // 3; MSFP Media video 3.7: in the host's order of preference), and the host's libraries holding
@@ -558,21 +578,7 @@ func (e *Engine) play(req *request) response {
 		return refuse(probInternal)
 	}
 	if len(copies) == 0 {
-		// gone when it was sent to this peer and is no longer held for it
-		// (MSFP Media playing 2.2 step 3, base 4), else not-found: a peer
-		// never learns of a title it couldn't see.
-		var told []string
-		if err := e.cfg.Store.Read(ctx, func(tx Tx) error {
-			var err error
-			told, err = tx.Sent(p.ID, []string{in.Title})
-			return err
-		}); err != nil {
-			return refuse(probInternal)
-		}
-		if len(told) > 0 {
-			return refuse(probGone)
-		}
-		return refuse(probNotFound)
+		return e.notHeld(ctx, p, in.Title)
 	}
 	// 4. The copy (the one versionId names, else the first, the host's
 	// preferred), then malformed track IDs refused; the audio (the one
@@ -616,7 +622,8 @@ func (e *Engine) play(req *request) response {
 	// The queue: each entry's copy (the one it names, else its first) and
 	// its own delivery, else the request's; one not offered, of no such
 	// copy, or that can't be served so keeps its place empty (MSFP Media music
-	// 5.2). A codec not made refuses the request.
+	// 5.2). A codec not made refuses the request (an entry's delivery or
+	// remux media type not made, wire.CheckQueue).
 	var queued []QueuedCopy
 	queueCopies := map[int]offeredCopy{}
 	queueTranscodes := false
@@ -663,12 +670,17 @@ func (e *Engine) play(req *request) response {
 		}
 		return method
 	}
-	// 8. The host starts it, admitted by the pool's limits first.
+	// 8. The host starts it, admitted by the pool's limits first. The cap
+	// of step 6 is a play's only; a download's speed is paced (section 6).
+	startKbps := 0
+	if in.Purpose == wire.PurposePlay {
+		startKbps = kbps
+	}
 	var slot *countSlot
 	sr := StartRequest{Copy: chosen.handle, Title: in.Title, AudioOnly: audioOnly, Purpose: in.Purpose, Delivery: in.Delivery,
 		MediaType: in.MediaType, Transcode: in.Transcode, Served: served, AudioRenditions: in.AudioRenditions,
 		Parts: chosen.copy.FileCount(), Peer: ref, AudioTrack: audio, StartMs: start,
-		MaxBitrateKbps: kbps, Queue: queued, Replaces: replacedHandle(old),
+		MaxBitrateKbps: startKbps, Queue: queued, Replaces: replacedHandle(old),
 		Admit: func(method string) (Slot, error) {
 			if slot != nil {
 				return nil, ErrInternal.with(errors.New("admit called twice"))
@@ -994,17 +1006,10 @@ func (e *Engine) expirePlaybacks(force bool) {
 	ps.expired = now
 	var expired, tooLong []*playback
 	for _, pb := range ps.byID {
-		if pb.open > 0 {
-			pb.used = now
-		}
-		life := e.cfg.LongestPlayback
-		if l := wire.Life(pb.purpose); l > 0 && (pb.purpose == wire.PurposeDownload || l < life) {
-			life = l
-		}
-		switch {
-		case now.Sub(pb.started) >= life:
+		switch e.dueEnding(pb, now) {
+		case EndTooLong:
 			tooLong = append(tooLong, pb)
-		case wire.Idles(pb.purpose) && now.Sub(pb.used) >= pb.idle:
+		case EndExpired:
 			expired = append(expired, pb)
 		}
 	}
@@ -1027,6 +1032,46 @@ func (e *Engine) expirePlaybacks(force bool) {
 	for _, pb := range expired {
 		e.endPlayback(pb, EndExpired)
 	}
+}
+
+// dueEnding is how a live playback ends now, "" when it doesn't: past
+// its life (EndTooLong), or with neither progress nor a media request for
+// its idle limit (EndExpired; an open response counts as use, and a
+// download never idles). Under plays.mu.
+func (e *Engine) dueEnding(pb *playback, now time.Time) EndReason {
+	if pb.open > 0 {
+		pb.used = now
+	}
+	life := e.cfg.LongestPlayback
+	if l := wire.Life(pb.purpose); l > 0 && (pb.purpose == wire.PurposeDownload || l < life) {
+		life = l
+	}
+	switch {
+	case now.Sub(pb.started) >= life:
+		return EndTooLong
+	case wire.Idles(pb.purpose) && now.Sub(pb.used) >= pb.idle:
+		return EndExpired
+	}
+	return ""
+}
+
+// endIfDue ends a live playback whose ending is due, noticed at its use
+// rather than by the sweep: the next request after the ending gets its
+// refusal, even when the ending was noticed only then, and a progress
+// doesn't revive it (MSFP Media playing 5). true when it ended.
+func (e *Engine) endIfDue(pb *playback) bool {
+	ps := &e.plays
+	ps.mu.Lock()
+	why := EndReason("")
+	if ps.byID[pb.id] == pb {
+		why = e.dueEnding(pb, e.now())
+	}
+	ps.mu.Unlock()
+	if why == "" {
+		return false
+	}
+	e.endPlayback(pb, why)
+	return true
 }
 
 // used notes a playback's use: a progress, a media request.
@@ -1076,6 +1121,9 @@ func (e *Engine) report(req *request, call string) response {
 		return refusalOf(err)
 	}
 	state, pb := e.playState(p.ID, r.ID)
+	if pb != nil && e.endIfDue(pb) {
+		state, pb = e.playState(p.ID, r.ID)
+	}
 	out, err := state.Apply(call, r, now)
 	if err != nil {
 		return refusalOf(err)

@@ -10,10 +10,14 @@ import (
 	"image/jpeg"
 	"image/png"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/msfp-io/msfp-go"
 	"github.com/msfp-io/msfp-go/wire"
@@ -332,5 +336,116 @@ func TestMediaVectorsThroughRelay(t *testing.T) {
 		if (err == nil) != c.Valid || c.Valid && !bytes.Equal(out.body, in) {
 			t.Errorf("pgs %s: %v", c.Name, err)
 		}
+	}
+}
+
+// A relayed file keeps the copy's type only when it is a video/ or
+// audio/ one, never a page; every media answer carries nosniff and a
+// sandboxing CSP (MSFP Media fetching 3).
+func TestRelayedTypesAndHeaders(t *testing.T) {
+	ctx := context.Background()
+	h := filmHost()
+	h.copyOf("movie/tmdb/949", 0).MediaType = "text/html"
+	h.files["file"] = []byte("<html><script>x</script>")
+	h.copyOf("movie/tmdb/949", 0).Size = int64(len(h.files["file"]))
+	s := newSharing(t, h, msfp.Config{}, msfp.Config{})
+	pb, err := s.b.eng.Play(ctx, s.onB.ID, msfp.PlayRequest{Title: "movie/tmdb/949", VersionID: copyID(t, s, "movie/tmdb/949", 0),
+		Delivery: msfp.DeliveryFile})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out sink
+	if err := s.b.eng.Fetch(ctx, pb.ID, msfp.MediaPath{Kind: msfp.MediaFile}, "", &out); err != nil ||
+		out.contentType != "application/octet-stream" {
+		t.Errorf("a relayed file of text/html: %v %q", err, out.contentType)
+	}
+	// The owning side's answer, and the host's sink of the viewer's side.
+	res, _ := get(t, s, http.MethodGet, lastStream(t, s))
+	w := httptest.NewRecorder()
+	if err := s.b.eng.Fetch(ctx, pb.ID, msfp.MediaPath{Kind: msfp.MediaFile}, "", msfp.NewHTTPSink(ctx, w)); err != nil {
+		t.Fatal(err)
+	}
+	for name, hdr := range map[string]http.Header{"served": res.Header, "relayed": w.Header()} {
+		if hdr.Get("X-Content-Type-Options") != "nosniff" || hdr.Get("Content-Security-Policy") != "sandbox; default-src 'none'" {
+			t.Errorf("%s: %v", name, hdr)
+		}
+	}
+}
+
+// One peer holds at most 2 of the server's 4 slots for playlists,
+// subtitles and fonts: its slow answers never hold every playback's.
+func TestSmallReadsSharedByPeer(t *testing.T) {
+	ctx := context.Background()
+	h := filmHost()
+	release, entered := make(chan struct{}), make(chan struct{}, 8)
+	var at, most atomic.Int32
+	h.serve = func(ctx context.Context, path msfp.MediaPath, rng *msfp.Range, out msfp.ResponseSink) error {
+		if path.Kind == msfp.MediaSubtitles {
+			n := at.Add(1)
+			for m := most.Load(); n > m && !most.CompareAndSwap(m, n); m = most.Load() {
+			}
+			entered <- struct{}{}
+			<-release
+			at.Add(-1)
+		}
+		h.mu.Lock()
+		body, ok := h.files[mediaName(path)]
+		h.mu.Unlock()
+		if !ok {
+			return msfp.ErrNotFound
+		}
+		return serveBytes(body, rng, out, typeOf(path))
+	}
+	s := newSharing(t, h, msfp.Config{}, msfp.Config{})
+	pb, err := s.b.eng.Play(ctx, s.onB.ID, msfp.PlayRequest{Title: "movie/tmdb/949"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Go(func() {
+			s.b.eng.Fetch(ctx, pb.ID, msfp.MediaPath{Kind: msfp.MediaSubtitles, Track: "s0"}, "", &sink{})
+		})
+	}
+	<-entered
+	<-entered
+	select {
+	case <-entered:
+		t.Error("a third small read of one peer went at once")
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(release)
+	wg.Wait()
+	if most.Load() > 2 {
+		t.Errorf("%d small reads of one peer at once", most.Load())
+	}
+}
+
+// A segment without a Content-Length is cut at the cap.
+func TestSegmentWithoutLengthCapped(t *testing.T) {
+	ctx := context.Background()
+	defer msfp.SetRelayBoundsForTest(4096, 30*time.Second)()
+	h := filmHost()
+	big := bytes.Repeat([]byte("z"), 64<<10)
+	h.serve = func(ctx context.Context, path msfp.MediaPath, rng *msfp.Range, out msfp.ResponseSink) error {
+		h.mu.Lock()
+		body, ok := h.files[mediaName(path)]
+		h.mu.Unlock()
+		if path.Kind == msfp.MediaSegment {
+			out.Start(200, "video/mp4", -1, "")
+			_, err := out.Write(big)
+			return err
+		}
+		if !ok {
+			return msfp.ErrNotFound
+		}
+		return serveBytes(body, rng, out, typeOf(path))
+	}
+	s := &hostile{sharing: newSharing(t, h, msfp.Config{}, msfp.Config{})}
+	pb := s.play(t)
+	var out sink
+	err := s.b.eng.Fetch(ctx, pb.ID, msfp.MediaPath{Kind: msfp.MediaSegment, Name: "seg0.m4s"}, "", &out)
+	if err == nil || len(out.body) > 4096 {
+		t.Errorf("a segment past the cap: %v, %d bytes", err, len(out.body))
 	}
 }

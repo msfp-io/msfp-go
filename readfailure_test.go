@@ -2,10 +2,14 @@ package msfp_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -197,5 +201,115 @@ func TestReadFailureRefused(t *testing.T) {
 	}
 	if r := s.lastReading(t); r.Failure != msfp.ReadRefused || r.Refusal != "rate-limited" {
 		t.Errorf("refused: %+v", r)
+	}
+}
+
+// What is kept of a peer stays within Config.MaxPeerTitles: a changes
+// reading that would pass it fails, and the next reading is whole; a
+// whole reading comes at least daily, so what gone never named is
+// dropped; a whole list is staged in the store as it comes, and a
+// reading that fails halfway changes nothing (MSFP Media listing 3.2).
+func TestPeerTitlesBounded(t *testing.T) {
+	ctx := context.Background()
+	clock := newClock(time.Now().Unix())
+	h := newFakeHost()
+	h.film("films", "movie/tmdb/1", "en")
+	h.film("films", "movie/tmdb/2", "en")
+	s := newSharing(t, h, msfp.Config{Clock: clock}, msfp.Config{Clock: clock, MaxPeerTitles: 3})
+	sinceOfLast := func() string {
+		x := s.a.exchanges("titles")
+		var in struct{ Since int64 }
+		json.Unmarshal([]byte(x[len(x)-1].reqBody), &in)
+		return strconv.FormatInt(in.Since, 10)
+	}
+	if got := keysOf(s.peerTitles(t)); len(got) != 2 {
+		t.Fatalf("kept: %v", got)
+	}
+	// A hostile changes answer: titles never in a whole list, past the
+	// bound, no gone.
+	var whole struct{ Titles []map[string]any }
+	json.Unmarshal([]byte(s.a.exchanges("titles")[0].resBody), &whole)
+	title := func(key string) map[string]any {
+		b, _ := json.Marshal(whole.Titles[0])
+		var c map[string]any
+		json.Unmarshal(b, &c)
+		c["key"] = key
+		return c
+	}
+	var forged atomic.Int32
+	s.a.setRewrite(func(path string, _ http.Header, body []byte) ([]byte, bool) {
+		if !strings.HasSuffix(path, "/titles") || forged.Load() == 0 {
+			return nil, false
+		}
+		var a map[string]any
+		json.Unmarshal(body, &a)
+		if a["changes"] != true {
+			return nil, false
+		}
+		a["titles"] = []any{title("movie/tmdb/100"), title("movie/tmdb/101")}
+		out, _ := json.Marshal(a)
+		return out, true
+	})
+	forged.Store(1)
+	if _, err := s.b.eng.ReadNow(ctx, s.onB.ID); !errors.Is(err, msfp.ErrUnreachable) {
+		t.Errorf("a reading past the bound: %v", err)
+	}
+	if sinceOfLast() == "0" {
+		t.Fatal("the reading wasn't of changes")
+	}
+	if got := keysOf(s.peerTitles(t)); len(got) > 3 {
+		t.Errorf("kept past the bound: %v", got)
+	}
+	forged.Store(0)
+	if _, err := s.b.eng.ReadNow(ctx, s.onB.ID); err != nil {
+		t.Fatal(err)
+	}
+	if sinceOfLast() != "0" {
+		t.Error("the reading after the bound wasn't whole")
+	}
+	if got := keysOf(s.peerTitles(t)); len(got) != 2 {
+		t.Errorf("after the whole reading: %v", got)
+	}
+	// Readings of changes, a day after the last whole one: whole.
+	if _, err := s.b.eng.ReadNow(ctx, s.onB.ID); err != nil || sinceOfLast() == "0" {
+		t.Fatalf("a reading of changes: %v, since %s", err, sinceOfLast())
+	}
+	clock.Add(25 * time.Hour)
+	if _, err := s.b.eng.ReadNow(ctx, s.onB.ID); err != nil || sinceOfLast() != "0" {
+		t.Errorf("a day later: %v, since %s", err, sinceOfLast())
+	}
+	// A whole list of two pages whose second fails: nothing changes,
+	// nothing stays staged.
+	page := 0
+	s.a.setRewrite(func(path string, hdr http.Header, body []byte) ([]byte, bool) {
+		if !strings.HasSuffix(path, "/titles") {
+			return nil, false
+		}
+		page++
+		if page == 1 {
+			var a map[string]any
+			json.Unmarshal(body, &a)
+			a["titles"], a["next"], a["changes"] = []any{title("movie/tmdb/300")}, "p2", false
+			out, _ := json.Marshal(a)
+			return out, true
+		}
+		hdr.Set("X-Test-Status", "500")
+		return []byte(`{"type":"internal-error","title":"Internal error","status":500}`), true
+	})
+	clock.Add(25 * time.Hour)
+	if _, err := s.b.eng.ReadNow(ctx, s.onB.ID); err == nil {
+		t.Fatal("a reading whose second page failed")
+	}
+	if got := keysOf(s.peerTitles(t)); len(got) != 2 || slices.Contains(got, "movie/tmdb/300") {
+		t.Errorf("after a whole reading failed halfway: %v", got)
+	}
+	s.b.store.Read(ctx, func(tx msfp.Tx) error {
+		if n, _ := tx.(msfp.ReadingTx).CountPeerTitles(s.onB.ID); n != 2 {
+			t.Errorf("%d titles counted", n)
+		}
+		return nil
+	})
+	if page != 2 {
+		t.Errorf("%d pages asked", page)
 	}
 }

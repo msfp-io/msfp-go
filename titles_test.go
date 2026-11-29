@@ -251,7 +251,8 @@ func TestLocalTitleImage(t *testing.T) {
 	if err := s.a.eng.SetLocal(ctx, s.onA.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.b.eng.TitleImage(ctx, s.onB.ID, local); !errors.Is(err, msfp.ErrNotFound) {
+	// Sent before, no longer held for it: gone (MSFP Media base 4).
+	if _, _, err := s.b.eng.TitleImage(ctx, s.onB.ID, local); !errors.Is(err, msfp.ErrGone) {
 		t.Errorf("after local titles are no longer shared: %v", err)
 	}
 	if got := get(http.MethodGet, ans.URL); got != 404 {

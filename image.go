@@ -93,31 +93,33 @@ func (t *imageTickets) get(ticket string, now time.Time) (imageTicket, bool) {
 // be given now: a local film, series, artist or album, of a content part
 // on with it, in a library whose local titles it is shared, sent to it
 // as it would be in titles, with its image shared; nil for none.
-func (e *Engine) sharedImage(ctx context.Context, p *PeerRecord, key string) (Title, error) {
+// held says whether the title is sent to the peer now, with its image
+// or not.
+func (e *Engine) sharedImage(ctx context.Context, p *PeerRecord, key string) (t Title, held bool, err error) {
 	if _, ok := e.cfg.Catalog.(Images); !ok || p.State != Paired || !p.Suspended.IsZero() {
-		return nil, nil
+		return nil, false, nil
 	}
 	libs := slices.DeleteFunc(offered(p), func(l string) bool { return !slices.Contains(localOffered(p), l) })
 	slices.Sort(libs)
-	t, err := e.hostTitle(ctx, key, libs)
+	t, err = e.hostTitle(ctx, key, libs)
 	if err != nil || t == nil {
-		return nil, err
+		return nil, false, err
 	}
 	s, err := e.senderFor(ctx, p, libs)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	raw, ok, err := s.title(t)
 	if err != nil || !ok {
-		return nil, err
+		return nil, false, err
 	}
 	var sent struct {
 		Image bool `json:"image"`
 	}
 	if json.Unmarshal(raw, &sent) != nil || !sent.Image {
-		return nil, nil
+		return nil, true, nil
 	}
-	return t, nil
+	return t, true, nil
 }
 
 // image answers a paired peer's image call (MSFP Media listing 4.4):
@@ -130,18 +132,22 @@ func (e *Engine) image(req *request) response {
 	}
 	ctx := req.r.Context()
 	var failed error
+	asked, held := "", false
 	on := func(part string) bool {
 		return e.on(p, wire.PartCatalog) && e.on(p, wire.PartMedia) && e.on(p, part)
 	}
 	title, status, problem := wire.CheckImageRequest(on, req.body, func(key string) bool {
-		t, err := e.sharedImage(ctx, p, key)
-		failed = err
+		t, h, err := e.sharedImage(ctx, p, key)
+		asked, held, failed = key, h, err
 		return t != nil
 	})
 	switch {
 	case failed != nil:
 		e.log.Warn("msfp: the host's title couldn't be read for its image", "error", failed)
 		return refuse(probInternal)
+	case status == http.StatusNotFound && problemType(problem) == probNotFound && asked != "" && !held:
+		// A title no longer sent to it: gone if it was (MSFP Media base 4).
+		return e.notHeld(ctx, p, asked)
 	case status != http.StatusOK:
 		return refuse(problemType(problem))
 	}
@@ -169,6 +175,7 @@ func (e *Engine) serveImage(w http.ResponseWriter, r *http.Request, ticket, name
 	if !mediaMethod(w, r) {
 		return true
 	}
+	mediaHeaders(w.Header())
 	if it.kind == ticketPreviews {
 		e.servePreviewSheet(w, r, it, name)
 		return true
@@ -185,7 +192,7 @@ func (e *Engine) serveImage(w http.ResponseWriter, r *http.Request, ticket, name
 	}
 	// The pairing ended, or the title is no longer shared with it: the
 	// ticket works no more (MSFP Media fetching 4.2).
-	t, err := e.sharedImage(ctx, p, it.key)
+	t, _, err := e.sharedImage(ctx, p, it.key)
 	if err != nil || t == nil {
 		notFound()
 		return true

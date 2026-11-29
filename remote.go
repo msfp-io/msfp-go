@@ -395,7 +395,7 @@ func (e *Engine) Play(ctx context.Context, peer string, req PlayRequest) (Remote
 		return RemotePlayback{}, ErrGone
 	case r.status != http.StatusOK:
 		if r.status == http.StatusNotFound {
-			e.helloNow(p.ID)
+			e.notFoundHello(p.ID)
 		}
 		return RemotePlayback{}, ErrNotPlayable.with(refusalError(r.status, r.problem))
 	}

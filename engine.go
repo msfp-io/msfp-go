@@ -88,6 +88,8 @@ type Engine struct {
 	fetchSlots, peerFetchSlots *slots
 	relaySlots, peerRelaySlots *slots
 	smallGate, sheetGate       chan struct{}
+	// peerSmall and peerSheet are each peer's share of the two gates.
+	peerSmall, peerSheet *slots
 
 	// groupStates is the state each group's events last gave, and its
 	// members' keys (groupcaps.go).
@@ -164,6 +166,8 @@ func Open(ctx context.Context, cfg Config) (*Engine, error) {
 	e.relaySlots = &slots{size: fetchesPerPlayback, queue: fetchesPerPlayback, wait: fetchWait}
 	e.peerRelaySlots = &slots{size: fetchesPerPeer, queue: fetchesPerPeer, wait: fetchWait}
 	e.smallGate, e.sheetGate = make(chan struct{}, smallReads), make(chan struct{}, sheetReads)
+	e.peerSmall = &slots{size: smallPerPeer, queue: 2 * smallReads, wait: fetchWait}
+	e.peerSheet = &slots{size: smallPerPeer, queue: 2 * sheetReads, wait: fetchWait}
 	if err := e.loadKeys(ctx); err != nil {
 		return nil, err
 	}

@@ -155,7 +155,10 @@ Two things are off until the operator turns them on: **local titles**
 unless you say more, 32 MiB suggested). Theme songs and theme videos are extras like the others:
 whether you offer them is your operator's choice. A
 download's late reports count for 30 days, across restarts: the shipped
-stores keep downloads (`DownloadsTx`). `Config.Notifier` tells your server what happened, for
+stores keep downloads (`DownloadsTx`). A peer's whole list is staged in
+the store as it comes, and what is kept of each peer stays within
+`Config.MaxPeerTitles` (`ReadingTx`, which the shipped stores implement
+too). `Config.Notifier` tells your server what happened, for
 its panel and logs. `CodeText` gives a live code's text again, to send
 once more. The package documentation and
 [host.md](https://github.com/msfp-io/msfp-spec/blob/main/api/host.md) have

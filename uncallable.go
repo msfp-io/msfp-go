@@ -55,6 +55,9 @@ type schedule struct {
 	noConnection map[string]bool
 	failures     map[string]int
 	refetched    map[string]time.Time
+	// notFound: when each peer was last sent a hello for a signed 404
+	// not-found, while this server can be called (notFoundHello).
+	notFound map[string]time.Time
 }
 
 // SetUncallable is this server's operator saying it can't be called (on),
@@ -185,6 +188,39 @@ func (e *Engine) helloNow(id string) {
 		s.turns = map[string]time.Time{}
 	}
 	s.turns[id] = time.Time{}
+}
+
+// notFoundHelloEvery spaces the hellos a signed 404 not-found sends to
+// one peer while this server can be called.
+const notFoundHelloEvery = time.Minute
+
+// notFoundHello answers a peer's signed 404 not-found on a part's call:
+// a hello goes at once (MSFP core section 9.2), as the peer may have
+// ended the pairing, or not have heard yet that it was accepted. While
+// this server can't be called, it is the next scheduled one; else one
+// goes in the background, at most once a minute to each peer.
+func (e *Engine) notFoundHello(id string) {
+	if e.saysUncallable() {
+		e.helloNow(id)
+		return
+	}
+	now := e.now()
+	s := &e.sched
+	s.mu.Lock()
+	if s.notFound == nil {
+		s.notFound = map[string]time.Time{}
+	}
+	if last, ok := s.notFound[id]; ok && now.Sub(last) < notFoundHelloEvery && !now.Before(last) {
+		s.mu.Unlock()
+		return
+	}
+	s.notFound[id] = now
+	s.mu.Unlock()
+	e.background(func(ctx context.Context) {
+		if _, err := e.check1(ctx, id, true); err != nil && !errors.Is(err, ErrUnknown) {
+			e.log.Debug("msfp: a hello after a signed not-found failed", "peer", id, "error", err)
+		}
+	})
 }
 
 // resetHellos has every scheduled hello go at the next run: this server

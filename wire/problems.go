@@ -78,9 +78,9 @@ const (
 	MeansNotFound    = "not found"    // 404: the title isn't held
 	MeansGone        = "gone"         // 404 gone: drop the title, read the titles again
 	MeansAskElse     = "ask else"     // 409 on play: another delivery, other targets (ReadInstead)
-	MeansNotPlayable = "not playable" // 409 not-playable on play
+	MeansNotPlayable = "not playable" // 409 not-playable on play, and a 500 on play
 	MeansStopped     = "stopped"      // 410: the playback is over
-	MeansBusy        = "busy"         // 409 of a carrier on play, 429, 500, 503: busy now, try later
+	MeansBusy        = "busy"         // 409 of a carrier on play, 429, 500 (but on play), 503: busy now, try later
 	MeansOther       = "other"        // none of these: as the call's own text says
 )
 
@@ -88,7 +88,8 @@ const (
 // (MSFP Media base 4; for play, playing 2.5): a type the table lists,
 // with its own status, means what the table says; any other is read by
 // its status alone: 400 a bad ask, 404 not found, 410 no such playback,
-// 429, 500 and 503 temporary, and a 409 of play (onPlay) busy now. A
+// 429, 500 and 503 temporary, and a 409 of play (onPlay) busy now; but
+// on play a 500 is read as not playable (MSFP Media base 4, playing 2.5). A
 // carrier's own types are read so too, but MSFP's not-supported and
 // rotation-refused, whose meanings are MSFP's (MeansOther here).
 func Meaning(status int, typ string, onPlay bool) string {
@@ -119,7 +120,12 @@ func Meaning(status int, typ string, onPlay bool) string {
 		if onPlay {
 			return MeansBusy
 		}
-	case http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusServiceUnavailable:
+	case http.StatusInternalServerError:
+		if onPlay {
+			return MeansNotPlayable
+		}
+		return MeansBusy
+	case http.StatusTooManyRequests, http.StatusServiceUnavailable:
 		return MeansBusy
 	}
 	return MeansOther

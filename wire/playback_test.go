@@ -76,7 +76,9 @@ func TestRelayedMediaType(t *testing.T) {
 }
 
 func TestRelayedFileType(t *testing.T) {
-	for in, want := range map[string]string{"video/matroska": "video/matroska", "application/mp4": "application/mp4",
+	for in, want := range map[string]string{"video/matroska": "video/matroska", "audio/flac": "audio/flac",
+		"application/mp4": "application/octet-stream", "text/html": "application/octet-stream",
+		"image/svg+xml": "application/octet-stream", "application/xhtml+xml": "application/octet-stream",
 		"": "application/octet-stream", "video/MP4": "application/octet-stream"} {
 		if got := RelayedFileType(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)

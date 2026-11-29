@@ -954,3 +954,34 @@ func TestASSAndFonts(t *testing.T) {
 		t.Errorf("the host's broken ASS: %v", err)
 	}
 }
+
+// A queue entry's delivery or remux media type the source doesn't make
+// refuses the request as the request's own would (MSFP Media music 5.2):
+// 409 delivery-refused, 409 target-refused; it isn't left out.
+func TestQueueEntryRefusals(t *testing.T) {
+	ctx := context.Background()
+	h := newFakeHost()
+	h.libs = []msfp.Library{{ID: "music", Name: "Music"}}
+	key := func(n string) string { return "track/mb/0c000000-0000-4000-8000-00000000000" + n }
+	for _, n := range []string{"3", "5"} {
+		h.titles[key(n)] = musicTrack(key(n), "c"+n)
+	}
+	h.protocol, h.queue = "file", true
+	s := newSharing(t, h, msfp.Config{}, msfp.Config{})
+	for entry, want := range map[string]string{
+		`{"title":"` + key("5") + `","delivery":"foo"}`:                                  "delivery-refused",
+		`{"title":"` + key("5") + `","delivery":"remux","mediaType":"audio/x-matroska"}`: "target-refused",
+		`{"title":"` + key("5") + `","delivery":"remux","mediaType":"video/mp4"}`:        "target-refused",
+	} {
+		var raw json.RawMessage
+		body := `{"title":"` + key("3") + `","delivery":"file","queue":[` + entry + `]}`
+		code, _ := s.b.eng.CallForTest(ctx, s.onB.ID, "play", json.RawMessage(body), &raw)
+		x := s.a.exchanges("play")
+		if code != 409 || !strings.Contains(x[len(x)-1].resBody, `"type":"`+want+`"`) {
+			t.Errorf("%s: %d %s, want 409 %s", entry, code, x[len(x)-1].resBody, want)
+		}
+	}
+	if n := len(s.a.eng.Playbacks()); n != 0 {
+		t.Errorf("%d playbacks started", n)
+	}
+}

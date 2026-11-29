@@ -49,6 +49,9 @@ type State struct {
 type Catalog struct {
 	Titles map[string]Stored `json:"titles"`
 	Sent   map[string]bool   `json:"sent"`
+	// Staged are the pages of a whole-list reading under way, apart from
+	// Titles until it ends (msfp.ReadingTx).
+	Staged map[string]Stored `json:"staged,omitempty"`
 }
 
 // Stored is a peer's title: the reading it was last seen in, and the
@@ -205,7 +208,7 @@ func (t *tx) catalog(peer string) (*Catalog, error) {
 	t.cloned["catalog "+peer] = true
 	c := &Catalog{Titles: map[string]Stored{}, Sent: map[string]bool{}}
 	if old := t.s.Catalogs[peer]; old != nil {
-		c.Titles, c.Sent = maps.Clone(old.Titles), maps.Clone(old.Sent)
+		c.Titles, c.Sent, c.Staged = maps.Clone(old.Titles), maps.Clone(old.Sent), maps.Clone(old.Staged)
 	}
 	t.s.Catalogs[peer] = c
 	return c, nil
@@ -515,6 +518,60 @@ func (t *tx) EndReading(peer string, reading int64) error {
 	return nil
 }
 
+// A whole-list reading's pages, staged (msfp.ReadingTx).
+
+func (t *tx) StagePeerTitles(peer string, reading int64, titles []msfp.Title) error {
+	c, err := t.catalog(peer)
+	if err != nil {
+		return err
+	}
+	if c.Staged == nil {
+		c.Staged = map[string]Stored{}
+	}
+	for _, title := range titles {
+		b, err := msfp.MarshalTitle(title)
+		if err != nil {
+			return err
+		}
+		c.Staged[title.Common().Key] = Stored{Reading: reading, Title: b}
+	}
+	return nil
+}
+
+func (t *tx) CommitReading(peer string, reading int64) error {
+	c, err := t.catalog(peer)
+	if err != nil {
+		return err
+	}
+	titles := map[string]Stored{}
+	for k, s := range c.Staged {
+		if s.Reading == reading {
+			titles[k] = s
+		}
+	}
+	c.Titles, c.Staged = titles, nil
+	return nil
+}
+
+func (t *tx) DropStaged(peer string) error {
+	if c := t.s.Catalogs[peer]; c == nil || len(c.Staged) == 0 {
+		return nil
+	}
+	c, err := t.catalog(peer)
+	if err != nil {
+		return err
+	}
+	c.Staged = nil
+	return nil
+}
+
+func (t *tx) CountPeerTitles(peer string) (int, error) {
+	if c := t.s.Catalogs[peer]; c != nil {
+		return len(c.Titles), nil
+	}
+	return 0, nil
+}
+
 func (t *tx) DropPeerTitles(peer string, keys []string) error {
 	c, err := t.catalog(peer)
 	if err != nil {
@@ -650,6 +707,7 @@ var (
 	_ msfp.Tx          = (*tx)(nil)
 	_ msfp.OwnLogTx    = (*tx)(nil)
 	_ msfp.DownloadsTx = (*tx)(nil)
+	_ msfp.ReadingTx   = (*tx)(nil)
 )
 
 // Groups, for the part groups (msfp.GroupsTx).

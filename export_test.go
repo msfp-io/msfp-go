@@ -171,3 +171,11 @@ func (e *Engine) SendMailForTest(ctx context.Context, id, to, kind, answers stri
 
 // PublicKeyForTest is this server's current key.
 func (e *Engine) PublicKeyForTest() []byte { return e.current().Public() }
+
+// SetRelayBoundsForTest sets the relay's segment cap and media idle
+// limit, and gives what puts them back.
+func SetRelayBoundsForTest(segment int64, idle time.Duration) func() {
+	oldSegment, oldIdle := segmentCap, mediaIdle
+	segmentCap, mediaIdle = segment, idle
+	return func() { segmentCap, mediaIdle = oldSegment, oldIdle }
+}

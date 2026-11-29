@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -871,5 +872,146 @@ func TestPlayOfTitleNoLongerHeld(t *testing.T) {
 		if last := x[len(x)-1]; last.status != 404 || !strings.Contains(last.resBody, `"type":"`+c.typ+`"`) {
 			t.Errorf("%s: %d %s, not 404 %s", c.key, last.status, last.resBody, c.typ)
 		}
+	}
+}
+
+// image, previews and lyrics of a title sent to the peer and then
+// removed: 404 gone, as play (MSFP Media base 4), and the viewer reads
+// the titles again; of one never sent: 404 not-found.
+func TestGoneBeyondPlay(t *testing.T) {
+	ctx := context.Background()
+	h, local, _ := localHost(t)
+	h.libs = []msfp.Library{{ID: "films", Name: "Films"}, {ID: "music", Name: "Music"}}
+	h.titles[local].(*msfp.VideoTitle).Copies[0].PreviewLayout = &wire.PreviewLayout{TileWidth: 10, TileHeight: 10,
+		Columns: 2, Rows: 1, IntervalMs: 10_000, TileCount: 3}
+	track := "track/mb/0c000000-0000-4000-8000-000000000003"
+	h.titles[track] = musicTrack(track, "t")
+	h.titles[track].(*msfp.MusicTitle).Copies[0].Lyrics = "synced"
+	s := newSharing(t, h, msfp.Config{}, msfp.Config{})
+	if err := s.a.eng.SetLocal(ctx, s.onA.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.b.eng.ReadNow(ctx, s.onB.ID); err != nil {
+		t.Fatal(err)
+	}
+	titles := s.peerTitles(t)
+	film := titles[local].(*msfp.VideoTitle).Copies[0].ID
+	song := titles[track].(*msfp.MusicTitle).Copies[0].ID
+	h.remove(local)
+	h.remove(track)
+	s.a.eng.CatalogChanged()
+	never := "movie/local/Never1"
+	for _, c := range []struct {
+		call, body, typ string
+	}{
+		{"image", `{"title":"` + local + `"}`, "gone"},
+		{"previews", `{"title":"` + local + `","versionId":"` + film + `"}`, "gone"},
+		{"lyrics", `{"title":"` + track + `","versionId":"` + song + `"}`, "gone"},
+		{"image", `{"title":"` + never + `"}`, "not-found"},
+		{"previews", `{"title":"` + never + `","versionId":"` + film + `"}`, "not-found"},
+		{"lyrics", `{"title":"track/mb/0c000000-0000-4000-8000-000000000009","versionId":"` + song + `"}`, "not-found"},
+	} {
+		var raw json.RawMessage
+		code, _ := s.b.eng.CallForTest(ctx, s.onB.ID, c.call, json.RawMessage(c.body), &raw)
+		x := s.a.exchanges(c.call)
+		if code != 404 || !strings.Contains(x[len(x)-1].resBody, `"type":"`+c.typ+`"`) {
+			t.Errorf("%s %s: %d %s, not 404 %s", c.call, c.body, code, x[len(x)-1].resBody, c.typ)
+		}
+	}
+	// The viewer's side: ErrGone, and its titles read again.
+	waitAll(s.b)
+	before := len(s.a.exchanges("titles"))
+	if _, err := s.b.eng.TrackLyrics(ctx, s.onB.ID, track, song); !errors.Is(err, msfp.ErrGone) {
+		t.Errorf("the viewer's lyrics of a gone track: %v", err)
+	}
+	s.b.eng.RunOnce(ctx)
+	waitAll(s.b)
+	if len(s.a.exchanges("titles")) == before {
+		t.Error("no reading after a gone")
+	}
+	if _, ok := s.peerTitles(t)[track]; ok {
+		t.Error("the gone track is still kept")
+	}
+}
+
+// Endings are enforced at use, not only by the sweep (MSFP Media playing
+// 5): a playback past its idle limit gets 410 at its next progress (which
+// doesn't revive it) and 404 at its next media request; a download past
+// its 24 hours, 404.
+func TestEndingsAtUse(t *testing.T) {
+	ctx := context.Background()
+	clock := newClock(time.Now().Unix())
+	h := filmHost()
+	s := newSharing(t, h, msfp.Config{Clock: clock, NewPairing: &msfp.Limits{Streams: 2, Transcodes: 1, Downloads: 1,
+		DownloadsPerDay: 5}}, msfp.Config{Clock: clock})
+	pb, err := s.b.eng.Play(ctx, s.onB.ID, msfp.PlayRequest{Title: "movie/tmdb/949"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock.Add(121 * time.Second) // past the idle limit, no sweep run
+	s.b.eng.Progress(pb.ID, 1000, true)
+	waitAll(s.b, s.a)
+	x := s.a.exchanges("progress")
+	if len(x) == 0 || x[len(x)-1].status != 410 {
+		t.Fatalf("a progress past the idle limit: %+v", x)
+	}
+	if len(s.a.eng.Playbacks()) != 0 {
+		t.Error("the playback was revived")
+	}
+	if ev, ok := has[msfp.PlaybackEnded](s.a.events); !ok || ev.Reason != msfp.EndExpired {
+		t.Errorf("the ending: %+v %v", ev, ok)
+	}
+	// A media request past the idle limit, before any progress: 404.
+	pb, err = s.b.eng.Play(ctx, s.onB.ID, msfp.PlayRequest{Title: "movie/tmdb/949"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := lastStream(t, s)
+	clock.Add(121 * time.Second)
+	if res, _ := get(t, s, http.MethodGet, url); res.StatusCode != 404 {
+		t.Errorf("a media request past the idle limit: %d", res.StatusCode)
+	}
+	if len(s.a.eng.Playbacks()) != 0 {
+		t.Error("the playback past its idle limit is still live")
+	}
+	// A download past its 24 hours (a download never idles).
+	dl, err := s.b.eng.Play(ctx, s.onB.ID, msfp.PlayRequest{Title: "movie/tmdb/949", Purpose: msfp.PurposeDownload,
+		Delivery: msfp.DeliveryFile})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock.Add(23 * time.Hour)
+	var out sink
+	if err := s.b.eng.Fetch(ctx, dl.ID, msfp.MediaPath{Kind: msfp.MediaFile}, "", &out); err != nil {
+		t.Fatalf("a download within its 24 hours: %v", err)
+	}
+	clock.Add(time.Hour)
+	if err := s.b.eng.Fetch(ctx, dl.ID, msfp.MediaPath{Kind: msfp.MediaFile}, "", &sink{}); !errors.Is(err, msfp.ErrNotFound) {
+		t.Errorf("a download past its 24 hours: %v", err)
+	}
+	waitAll(s.a)
+	if st := h.stops(); !slices.Contains(slices.Collect(maps.Values(st)), msfp.EndTooLong) {
+		t.Errorf("the host's stops: %v", st)
+	}
+}
+
+// The play cap of MSFP Media playing 2.2 step 6 is handed to the host for
+// a play only; a download's speed is paced instead.
+func TestCapForPlayOnly(t *testing.T) {
+	ctx := context.Background()
+	h := filmHost()
+	s := newSharing(t, h, msfp.Config{NewPairing: &msfp.Limits{Streams: 2, Transcodes: 1, BitrateKbps: 8000, Downloads: 1,
+		DownloadsPerDay: 5}}, msfp.Config{})
+	if _, err := s.b.eng.Play(ctx, s.onB.ID, msfp.PlayRequest{Title: "movie/tmdb/949"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.b.eng.Play(ctx, s.onB.ID, msfp.PlayRequest{Title: "movie/tmdb/949", Purpose: msfp.PurposeDownload,
+		Delivery: msfp.DeliveryFile}); err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.started) != 2 || h.started[0].MaxBitrateKbps != 8000 || h.started[1].MaxBitrateKbps != 0 {
+		t.Errorf("the caps handed to Start: %+v", h.started)
 	}
 }

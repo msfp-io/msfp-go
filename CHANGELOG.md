@@ -46,6 +46,29 @@
   settled (waiting for an operator, or suspended) is dropped, and
   `group-pair` never adds the group to such a pairing (MSFP groups
   section 4.1). Before, the pairing gained the group as a relation.
+- A paired peer can no longer grow what is kept of it without bound:
+  its titles kept stay within `Config.MaxPeerTitles` (new; 1,000,000 by
+  default and at most). A changes reading that would pass it is undone
+  page by page and fails, and the next reading is whole. A whole reading
+  now comes at least daily even when the peer answers with changes, so
+  titles its `gone` never named are dropped all the same.
+- A whole list is staged in the store page by page instead of held in
+  memory until its last page (new optional `ReadingTx`: `StagePeerTitles`,
+  `CommitReading`, `DropStaged`, `CountPeerTitles`; the shipped stores
+  implement it). A reading that fails halfway still changes nothing.
+  At most 2 catalogs are read at once.
+- A relayed file keeps the copy's `mediaType` only when it is a `video/`
+  or `audio/` type; any other (`text/html`, `image/svg+xml`,
+  `application/mp4`) is relayed as `application/octet-stream` (MSFP Media
+  fetching 3, as revised). Every media answer, relayed (`NewHTTPSink`)
+  or served under a ticket, carries `X-Content-Type-Options: nosniff`
+  and `Content-Security-Policy: sandbox; default-src 'none'`.
+- One peer holds at most 2 of the server's 4 slots for playlists,
+  subtitles and fonts, and 2 of its 4 for sheets; a small read (read
+  whole) is cut when, after 5 seconds, it comes slower than 64 KiB a
+  second; a read of media is cut when it waits for the peer 30 seconds.
+  A segment relayed without a Content-Length is cut at 256 MiB (one
+  announcing more is refused).
 
 ### Fixed
 - Groups: an `unbanned` lifts its ban's cut too (MSFP groups section
@@ -60,6 +83,24 @@
   cap of 500 (MSFP groups section 8.1).
 - Groups: `group-pair`'s callers that aren't peers have a nonce memory of
   their own, apart from servers using a code (MSFP groups section 8).
+- `image`, `previews` and `lyrics` of a title this server sent to the
+  peer and no longer holds for it are refused `404 gone`, as `play` is
+  since v0.11.1 (MSFP Media base 4); one never sent stays `not-found`. On
+  the viewer's side, a `gone` refusal of any call has the peer's titles
+  read again (`ErrGone`).
+- A playback past its idle limit or its life is ended at its next
+  request, not only by the 30-second sweep (MSFP Media playing 5): a
+  progress then gets `410` and doesn't revive it, a media request `404`.
+- The play's bitrate cap is handed to the host's `Start`
+  (`StartRequest.MaxBitrateKbps`) for a play only, 0 for a download or a
+  scan (MSFP Media playing 2.2 step 6).
+- A signed `404 not-found` on a part's call sends a hello at once while
+  this server can be called too (in the background, at most once a
+  minute to a peer; MSFP core section 9.2), so that a peer that ended the
+  pairing unheard is seen gone. Before, only a server that can't be
+  called did.
+- `wire.Meaning` reads a `500` on play as not playable (MSFP Media base
+  4, playing 2.5), as `ReadPlayRefusal` and `Play` do.
 
 ### API
 - `wire.Verifier.OwnMemory`: requests it names (group-pair's) from keys
