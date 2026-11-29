@@ -103,3 +103,11 @@ func (e *Engine) ReceiveForTest(ctx context.Context, id string, events []wire.En
 func (e *Engine) SendMailForTest(ctx context.Context, id, to, kind, answers string) error {
 	return e.sendMail(ctx, id, to, kind, answers)
 }
+
+// SetRelayBoundsForTest sets the relay's segment cap and media idle
+// limit, and gives what puts them back.
+func SetRelayBoundsForTest(segment int64, idle time.Duration) func() {
+	oldSegment, oldIdle := segmentCap, mediaIdle
+	segmentCap, mediaIdle = segment, idle
+	return func() { segmentCap, mediaIdle = oldSegment, oldIdle }
+}

@@ -172,10 +172,13 @@ func RelayedMediaType(ct string) string {
 
 // RelayedFileType is the Content-Type a viewer's server gives a copy's
 // file it relays (MSFP Media fetching 3): the copy's own mediaType from the
-// catalog, whatever its top level, when it is a media type;
-// application/octet-stream when it has none.
+// catalog when it is a video/ or audio/ media type;
+// application/octet-stream when it has none or another (text/html,
+// image/svg+xml…): a peer never makes this server serve a page from its
+// own origin.
 func RelayedFileType(mediaType string) string {
-	if IsMediaType(mediaType) {
+	top, _, _ := strings.Cut(mediaType, "/")
+	if IsMediaType(mediaType) && (top == "video" || top == "audio") {
 		return mediaType
 	}
 	return "application/octet-stream"

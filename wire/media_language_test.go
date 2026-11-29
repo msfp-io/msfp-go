@@ -168,6 +168,10 @@ func TestProblemsAndMeaning(t *testing.T) {
 		{409, "something-new", true, MeansBusy}, {409, "", true, MeansBusy}, {410, "x", false, MeansStopped},
 		{400, "x", false, MeansBadAsk}, {429, "", false, MeansBusy}, {503, ProblemUnreachable, true, MeansBusy},
 		{500, "", false, MeansBusy}, {404, ProblemNotSupported, true, MeansOther}, {418, "", true, MeansOther},
+		// On play, a 500 is read as not playable (MSFP Media base 4,
+		// playing 2.5); elsewhere, temporary.
+		{500, ProblemInternal, true, MeansNotPlayable}, {500, "", true, MeansNotPlayable},
+		{500, ProblemInternal, false, MeansBusy},
 		// A known type with another status is read by its status.
 		{409, ProblemGone, true, MeansBusy},
 	} {

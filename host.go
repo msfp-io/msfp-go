@@ -100,6 +100,30 @@ type Tx interface {
 	PeerTitle(peer, key string) (Title, error)
 }
 
+// ReadingTx is what a Tx implements, besides Tx, to keep a whole-list
+// reading's pages in storage as they come, apart from the peer's titles,
+// rather than in memory until its last page (MSFP Media listing 3.2: a
+// whole-list reading that fails halfway changes nothing), and to count
+// what is kept of a peer, so that its titles stay within
+// Config.MaxPeerTitles. The shipped stores implement it; without it, a
+// whole list is held in memory until its last page, and what a changes
+// reading adds is bounded only by the whole reading that comes at least
+// daily.
+type ReadingTx interface {
+	// StagePeerTitles keeps a page of a whole-list reading, marked with
+	// it, apart: the peer's titles stay as they are until CommitReading.
+	StagePeerTitles(peer string, reading int64, titles []Title) error
+	// CommitReading ends a whole-list reading: the titles staged with it
+	// become the peer's titles, every other is dropped (as PutPeerTitles
+	// then EndReading would), and nothing stays staged.
+	CommitReading(peer string, reading int64) error
+	// DropStaged drops what is staged of a peer, of any reading: one that
+	// failed, or was cut by a restart.
+	DropStaged(peer string) error
+	// CountPeerTitles is how many titles are kept of a peer.
+	CountPeerTitles(peer string) (int, error)
+}
+
 // GroupsTx is what a Tx implements, besides Tx, for the part groups
 // (MSFP groups part): the groups this server is in. The shipped stores
 // implement it; without it, the engine has no groups.

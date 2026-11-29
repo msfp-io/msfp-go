@@ -397,8 +397,10 @@ type StartRequest struct {
 	AudioTrack string
 	// StartMs is where to start, in the copy; 0 for a download or a scan.
 	StartMs int64
-	// MaxBitrateKbps is the cap in effect for a play, 0 for none. A
-	// download's speed is the engine's to pace (downloadKbps).
+	// MaxBitrateKbps is the cap in effect for a play (MSFP Media playing
+	// 2.2 step 6), 0 for none and always 0 for a download or a scan: a
+	// download's speed is the engine's to pace (downloadKbps), and a
+	// transcode's own maxBitrateKbps is in Transcode.
 	MaxBitrateKbps int
 	// Queue are the tracks a music play names after Title, that the host
 	// prepares under the same playback (MSFP Media music 5.2), each

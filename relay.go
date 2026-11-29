@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/msfp-io/msfp-go/wire"
@@ -30,7 +31,95 @@ const (
 	// at once across the server.
 	smallReads = 4
 	sheetReads = 4
+	// smallPerPeer is how many of each a peer may hold at once: one
+	// peer's slow answers never hold the whole server's.
+	smallPerPeer = 2
 )
+
+// The pace a peer's bodies are read at, once their headers came: a small
+// read (read whole) is cut when, after smallGrace, it came slower than
+// smallMinRate bytes a second; a read of media (the file, a segment) when
+// a read of it waits for the peer longer than mediaIdle. Variables, for
+// the tests.
+var (
+	// segmentCap bounds a segment relayed (256 MiB): above, it is cut.
+	segmentCap   = int64(256 << 20)
+	smallGrace   = 5 * time.Second
+	smallMinRate = int64(64 << 10)
+	mediaIdle    = 30 * time.Second
+)
+
+// watchedBody is a peer's body read under watch: cut (cancel) when a
+// read of it waits longer than idle (0: never), or, with minRate, when
+// after grace less than minRate bytes a second of it came. Time is the
+// system's: it measures the network, not the engine's clock.
+type watchedBody struct {
+	r     io.Reader
+	mu    sync.Mutex
+	in    time.Time // when the Read under way began; zero: none
+	n     int64
+	start time.Time
+	ended bool // read to its end, or failed: no more to watch
+}
+
+func (w *watchedBody) Read(p []byte) (int, error) {
+	w.mu.Lock()
+	w.in = time.Now()
+	w.mu.Unlock()
+	n, err := w.r.Read(p)
+	w.mu.Lock()
+	w.in, w.n, w.ended = time.Time{}, w.n+int64(n), w.ended || err != nil
+	w.mu.Unlock()
+	return n, err
+}
+
+// watchBody is body read under watch (watchedBody) until stop is
+// called, closed as body is; cancel cuts it.
+func watchBody(body io.ReadCloser, cancel func(), idle time.Duration, minRate int64, grace time.Duration) (io.ReadCloser, func()) {
+	r, stop := watch(body, cancel, idle, minRate, grace)
+	return struct {
+		io.Reader
+		io.Closer
+	}{r, body}, stop
+}
+
+// watch reads body under watch until stop is called; cancel cuts it.
+func watch(body io.Reader, cancel func(), idle time.Duration, minRate int64, grace time.Duration) (r io.Reader, stop func()) {
+	w := &watchedBody{r: body, start: time.Now()}
+	every := time.Second
+	if idle > 0 {
+		every = min(every, idle/4)
+	}
+	if minRate > 0 {
+		every = min(every, grace/4)
+	}
+	done := make(chan struct{})
+	go func() {
+		t := time.NewTicker(max(every, time.Millisecond))
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case now := <-t.C:
+				w.mu.Lock()
+				if w.ended {
+					w.mu.Unlock()
+					return
+				}
+				waited := !w.in.IsZero() && now.Sub(w.in) > idle
+				spent := now.Sub(w.start) - grace
+				slow := minRate > 0 && spent > 0 && float64(w.n) < float64(minRate)*spent.Seconds()
+				w.mu.Unlock()
+				if idle > 0 && waited || slow {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	return w, sync.OnceFunc(func() { close(done) })
+}
 
 // Fetch serves a piece of a playback on a peer, for the viewer playing
 // it: the same MediaPath the owning side serves (MediaPath.Entry for a
@@ -95,10 +184,16 @@ func (e *Engine) Fetch(ctx context.Context, id string, path MediaPath, rng strin
 	}
 	defer freeAll()
 	if !media {
-		gate := e.smallGate
+		gate, share := e.smallGate, e.peerSmall
 		if path.Kind == MediaSheet {
-			gate = e.sheetGate
+			gate, share = e.sheetGate, e.peerSheet
 		}
+		// The peer's share of the gate first: one peer never holds it all.
+		freeShare, ok := share.take(ctx, rm.peer)
+		if !ok {
+			return ErrServerBusy
+		}
+		defer freeShare()
 		select {
 		case gate <- struct{}{}:
 			defer func() { <-gate }()
@@ -117,6 +212,15 @@ func (e *Engine) Fetch(ctx context.Context, id string, path MediaPath, rng strin
 	if ce := res.Header.Get("Content-Encoding"); res.Uncompressed || ce != "" && !strings.EqualFold(ce, "identity") {
 		return ErrNotFound
 	}
+	// The body read at a pace: media never waited for long, a small read
+	// never dragged out.
+	var stopWatch func()
+	if media {
+		res.Body, stopWatch = watchBody(res.Body, cancel, mediaIdle, 0, 0)
+	} else {
+		res.Body, stopWatch = watchBody(res.Body, cancel, 0, smallMinRate, smallGrace)
+	}
+	defer stopWatch()
 	switch res.StatusCode {
 	case http.StatusOK:
 	case http.StatusPartialContent:
@@ -351,12 +455,22 @@ func (e *Engine) relayMedia(rm *remote, res *http.Response, rng string, want Ran
 		e.log.Info("msfp: a peer sent a playlist under a media name", "peer", rm.peer)
 		return ErrNotFound
 	}
-	var r io.Reader = body
+	if length > segmentCap {
+		e.log.Info("msfp: a peer's segment was over 256 MiB", "peer", rm.peer)
+		return ErrNotFound
+	}
+	// Without a length, a segment is cut at segmentCap.
+	r := io.LimitReader(body, segmentCap)
 	if length >= 0 {
 		r = io.LimitReader(body, length)
 	}
 	out.Start(res.StatusCode, wire.RelayedMediaType(res.Header.Get("Content-Type")), length, contentRange)
-	_, err := io.Copy(out, r)
+	n, err := io.Copy(out, r)
+	if err == nil && length < 0 && n == segmentCap {
+		if _, more := body.Peek(1); more == nil {
+			return errors.New("msfp: a relayed segment was cut at 256 MiB")
+		}
+	}
 	if err != nil && rm.ctx.Err() == nil {
 		return fmt.Errorf("msfp: a relayed stream was cut: %w", err)
 	}

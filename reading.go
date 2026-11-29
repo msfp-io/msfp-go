@@ -37,6 +37,15 @@ const (
 // firstReading is how long after the start the first readings go.
 const firstReading = time.Minute
 
+// wholeEvery is how long readings of changes may follow each other: the
+// next reading after that is whole, so that what a peer's gone never
+// named is dropped all the same (MSFP Media listing 3.2).
+const wholeEvery = 24 * time.Hour
+
+// readingsAtOnce is how many peers' catalogs are read at once: a whole
+// list may be large, and the store's writes are shared.
+const readingsAtOnce = 2
+
 // readings are the readings of peers' catalogs: one at a time per peer,
 // each on its schedule (in memory: after a restart, a minute after the
 // start).
@@ -47,6 +56,49 @@ type readings struct {
 	number  int64
 	// last is each peer's last reading, as PeerView.Reading gives it.
 	last map[string]LastReading
+	// whole is when each peer's last whole reading was, or when this
+	// engine first read it (after a restart).
+	whole map[string]time.Time
+	// gate holds the readings under way (readingsAtOnce).
+	gateOnce sync.Once
+	gate     chan struct{}
+}
+
+// slot waits for one of the readingsAtOnce, and gives what frees it.
+func (r *readings) slot(ctx context.Context) (func(), error) {
+	r.gateOnce.Do(func() { r.gate = make(chan struct{}, readingsAtOnce) })
+	select {
+	case r.gate <- struct{}{}:
+		return func() { <-r.gate }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// wholeDue says whether a peer's next reading must be whole, its last
+// whole one wholeEvery ago; noted as now when none is known.
+func (r *readings) wholeDue(id string, now time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.whole == nil {
+		r.whole = map[string]time.Time{}
+	}
+	last, ok := r.whole[id]
+	if !ok {
+		r.whole[id] = now
+		return false
+	}
+	return now.Sub(last) >= wholeEvery || now.Before(last)
+}
+
+// wholeRead notes a peer's whole reading, done now.
+func (r *readings) wholeRead(id string, now time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.whole == nil {
+		r.whole = map[string]time.Time{}
+	}
+	r.whole[id] = now
 }
 
 // peerLock is the lock of a peer's readings.
@@ -122,6 +174,11 @@ func (e *Engine) readDue(ctx context.Context, wait bool) {
 	var wg sync.WaitGroup
 	for _, id := range due {
 		run := func() {
+			free, err := e.reading.slot(ctx)
+			if err != nil {
+				return
+			}
+			defer free()
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), readingTime)
 			defer cancel()
 			if _, err := e.readCatalog(ctx, id, true); err != nil && !errors.Is(err, ErrBackingOff) {
@@ -284,8 +341,13 @@ func readLimits(raw json.RawMessage, music bool) *Limits {
 // goes at once.
 func (e *Engine) refused(p *PeerRecord, r reply) error {
 	err := refusalError(r.status, r.problem)
-	if errors.Is(err, ErrNotFound) {
-		e.helloNow(p.ID)
+	switch {
+	case errors.Is(err, ErrGone):
+		// Held for this server, and no longer: its titles are read again
+		// (MSFP Media base 4).
+		e.readSoon(p.ID)
+	case errors.Is(err, ErrNotFound):
+		e.notFoundHello(p.ID)
 	}
 	var code *Error
 	if !errors.As(err, &code) {
@@ -355,6 +417,11 @@ func (e *Engine) SetWants(ctx context.Context, peer string, libraries []string) 
 // ErrSuspended, ErrNotSupported, ErrUnreachable, ErrBackingOff, and a
 // peer's refusals.
 func (e *Engine) ReadNow(ctx context.Context, peer string) (int, error) {
+	free, err := e.reading.slot(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer free()
 	return e.readCatalog(ctx, peer, false)
 }
 
@@ -372,9 +439,11 @@ type titlesReading struct {
 // readCatalog reads a peer's titles in the libraries wanted of it, and
 // keeps them (MSFP Media listing 3.2): only what changed since the
 // last reading, when the peer gives changes and the libraries are the
-// same; the whole list otherwise, after which titles not seen are
-// dropped. A reading that fails keeps what was kept before it: a whole
-// list is held in memory until its last page, then kept in one Update.
+// same, and the last whole reading isn't a day old; the whole list
+// otherwise, after which titles not seen are dropped. A reading that
+// fails keeps what was kept before it: a whole list is staged in the
+// store page by page (ReadingTx), or held in memory without it, until
+// its last page. A peer's titles kept stay within Config.MaxPeerTitles.
 func (e *Engine) readCatalog(ctx context.Context, id string, background bool) (kept int, err error) {
 	l := e.reading.peerLock(id)
 	l.Lock()
@@ -444,8 +513,38 @@ func (e *Engine) readCatalog(ctx context.Context, id string, background bool) (k
 		// none). This draft's libraries carry none: it costs them nothing.
 		since = p.CatalogRead.Seq
 	}
+	if since > 0 && e.reading.wholeDue(id, e.now()) {
+		since = 0
+	}
+	// staging: the store keeps a whole list's pages apart as they come,
+	// and counts what is kept; else they are held in memory (whole).
+	staging := false
+	if err := e.cfg.Store.Read(ctx, func(tx Tx) error {
+		_, staging = tx.(ReadingTx)
+		return nil
+	}); err != nil {
+		return 0, err
+	}
+	staged := false // pages staged, to drop if the reading fails
+	defer func() {
+		if staged && err != nil {
+			if derr := e.cfg.Store.Update(context.WithoutCancel(ctx), func(tx Tx) error {
+				return tx.(ReadingTx).DropStaged(id)
+			}); derr != nil {
+				e.log.Warn("msfp: a failed reading's pages couldn't be dropped", "peer", id, "error", derr)
+			}
+		}
+	}()
+	tooMany := func() error {
+		// Over the bound: the next reading is whole, and drops what this
+		// one's pages, or earlier changes, added.
+		if err := e.updatePeer(context.WithoutCancel(ctx), id, func(q *PeerRecord) { q.CatalogRead.Seq = 0 }); err != nil {
+			return err
+		}
+		return ErrUnreachable.with(fmt.Errorf("%w: more than %d titles", errNotUnderstood, e.cfg.MaxPeerTitles))
+	}
 	var seq int64
-	var whole []Title // a whole list's titles, kept once read to its end
+	var whole []Title // a whole list's titles, without staging, kept once read to its end
 	first := true
 	for after := ""; ; {
 		var ans titlesReading
@@ -493,26 +592,55 @@ func (e *Engine) readCatalog(ctx context.Context, id string, background bool) (k
 				}
 			}
 		}
-		if kept += len(page); kept > maxPeerTitles {
-			return kept, ErrUnreachable.with(fmt.Errorf("%w: more than %d titles", errNotUnderstood, maxPeerTitles))
+		if kept += len(page); kept > e.cfg.MaxPeerTitles {
+			return kept, tooMany()
 		}
-		if !changes {
-			// A whole list is kept only once read to its end: until then
-			// the previous one stays, and a reading that fails halfway
-			// leaves nothing of its pages (MSFP Media listing 3.2).
+		// A whole list is kept only once read to its end: until then the
+		// previous one stays, and a reading that fails halfway leaves
+		// nothing of its pages (MSFP Media listing 3.2).
+		switch {
+		case !changes && !staging:
 			whole = append(whole, page...)
-		} else if err := e.cfg.Store.Update(ctx, func(tx Tx) error {
-			if len(page) > 0 {
-				if err := tx.PutPeerTitles(id, reading, page); err != nil {
-					return err
+		case !changes:
+			if err := e.cfg.Store.Update(ctx, func(tx Tx) error {
+				rt := tx.(ReadingTx)
+				if !staged {
+					// What an earlier reading cut short left.
+					if err := rt.DropStaged(id); err != nil {
+						return err
+					}
 				}
+				return rt.StagePeerTitles(id, reading, page)
+			}); err != nil {
+				return kept, err
 			}
-			if len(gone) > 0 {
-				return tx.DropPeerTitles(id, gone)
+			staged = true
+		default:
+			// A page that would take what is kept past the bound isn't
+			// kept: its Update is undone.
+			errOver := errors.New("past the bound")
+			if err := e.cfg.Store.Update(ctx, func(tx Tx) error {
+				if len(page) > 0 {
+					if err := tx.PutPeerTitles(id, reading, page); err != nil {
+						return err
+					}
+				}
+				if len(gone) > 0 {
+					if err := tx.DropPeerTitles(id, gone); err != nil {
+						return err
+					}
+				}
+				if rt, ok := tx.(ReadingTx); ok && len(page) > 0 {
+					if n, err := rt.CountPeerTitles(id); err != nil || n > e.cfg.MaxPeerTitles {
+						return cmp.Or(err, errOver)
+					}
+				}
+				return nil
+			}); errors.Is(err, errOver) {
+				return kept, tooMany()
+			} else if err != nil {
+				return kept, err
 			}
-			return nil
-		}); err != nil {
-			return kept, err
 		}
 		if ans.Next == nil || *ans.Next == "" || *ans.Next <= after {
 			break
@@ -524,7 +652,13 @@ func (e *Engine) readCatalog(ctx context.Context, id string, background bool) (k
 		if err != nil || q == nil {
 			return cmp.Or[error](err, ErrNotFound)
 		}
-		if !changes {
+		switch {
+		case !changes && staging:
+			// A whole list of no page staged is an empty one.
+			if err := tx.(ReadingTx).CommitReading(id, reading); err != nil {
+				return err
+			}
+		case !changes:
 			for page := range slices.Chunk(whole, titlesPage) {
 				if err := tx.PutPeerTitles(id, reading, page); err != nil {
 					return err
@@ -537,6 +671,12 @@ func (e *Engine) readCatalog(ctx context.Context, id string, background bool) (k
 		q.CatalogRead = CatalogRead{Seq: seq, Wants: libs}
 		return tx.PutPeer(*q)
 	})
+	if err == nil {
+		staged = false
+		if !changes {
+			e.reading.wholeRead(id, e.now())
+		}
+	}
 	return kept, err
 }
 

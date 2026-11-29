@@ -136,6 +136,12 @@ type Config struct {
 	// SyncEvery is how often peers' catalogs are read; 30 minutes by
 	// default, the most often MSFP Media listing 3.2 suggests.
 	SyncEvery time.Duration
+	// MaxPeerTitles bounds the titles kept of each peer: a reading that
+	// would keep more fails, and the next one is whole. 1,000,000 by
+	// default and at most (MSFP Media listing 2.2). What is kept is
+	// counted with a store that implements ReadingTx; with another, a
+	// reading's own titles only.
+	MaxPeerTitles int
 }
 
 // CallLimits are the limits on calls (MSFP core section 8.3). A zero
@@ -221,6 +227,9 @@ func (c Config) withDefaults() Config {
 	}
 	if c.SyncEvery <= 0 {
 		c.SyncEvery = 30 * time.Minute
+	}
+	if c.MaxPeerTitles <= 0 || c.MaxPeerTitles > maxPeerTitles {
+		c.MaxPeerTitles = maxPeerTitles
 	}
 	if c.NotFound == nil {
 		c.NotFound = http.HandlerFunc(plainNotFound)

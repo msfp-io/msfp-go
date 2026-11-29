@@ -209,6 +209,11 @@ func (e *Engine) serveStream(w http.ResponseWriter, r *http.Request, fallback ht
 	ps.mu.Lock()
 	pb := ps.byTicket[sha256.Sum256([]byte(ticket))]
 	ps.mu.Unlock()
+	if pb != nil && e.endIfDue(pb) {
+		// Past its idle limit or its life: ended now, its ticket works no
+		// more (MSFP Media playing 5).
+		pb = nil
+	}
 	if pb == nil {
 		// A ticket of the host's own people, or one that ended: the
 		// host's to answer (it answers 404 to one it doesn't know).
@@ -218,6 +223,7 @@ func (e *Engine) serveStream(w http.ResponseWriter, r *http.Request, fallback ht
 	if !mediaMethod(w, r) {
 		return
 	}
+	mediaHeaders(w.Header())
 	notFound := func() { e.cfg.NotFound.ServeHTTP(w, r) }
 	if !plainMediaRequest(r) {
 		notFound()
@@ -702,7 +708,11 @@ func normalLines(b []byte) []byte {
 // NewHTTPSink is a ResponseSink on an http.ResponseWriter, for a host's
 // viewer route around Fetch: the status and only the headers MSFP needs
 // (Content-Type, Content-Length, Content-Range, Accept-Ranges, ETag), no
-// content coding. Writes fail once ctx is done.
+// content coding, and always X-Content-Type-Options: nosniff and
+// Content-Security-Policy: sandbox; default-src 'none' (MSFP Media
+// fetching 3), so that nothing relayed is guessed another type nor runs
+// in a browser. Writes fail once ctx is done. A host with a sink of its
+// own sets those two headers itself.
 func NewHTTPSink(ctx context.Context, w http.ResponseWriter) ResponseSink {
 	return &httpSink{w: w, ctx: ctx}
 }
@@ -715,8 +725,8 @@ type ETagSink interface {
 }
 
 // httpSink is a ResponseSink on an http.ResponseWriter: the status and
-// only the headers MSFP needs, no content coding; a download's body
-// paced.
+// only the headers MSFP needs, no content coding, nothing sniffed nor run
+// (mediaHeaders); a download's body paced.
 type httpSink struct {
 	w       http.ResponseWriter
 	ctx     context.Context
@@ -727,12 +737,21 @@ type httpSink struct {
 
 func (s *httpSink) SetETag(etag string) { s.etag = etag }
 
+// mediaHeaders are the headers every media answer carries, relayed or
+// served under a ticket (MSFP Media fetching 3): its type never guessed,
+// nothing in it run, whatever a peer put in it.
+func mediaHeaders(h http.Header) {
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
+}
+
 func (s *httpSink) Start(status int, contentType string, length int64, contentRange string) {
 	if s.started {
 		return
 	}
 	s.started = true
 	h := s.w.Header()
+	mediaHeaders(h)
 	if contentType != "" {
 		h.Set("Content-Type", contentType)
 	}

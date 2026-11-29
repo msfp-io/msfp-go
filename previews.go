@@ -46,9 +46,12 @@ func (e *Engine) previews(req *request) response {
 		return refuse(probNotFound)
 	}
 	ctx := req.r.Context()
-	c, err := e.offeredCopy(ctx, p, in.Title, in.VersionID)
+	c, held, err := e.offeredCopy(ctx, p, in.Title, in.VersionID)
 	if err != nil {
 		return refuse(probInternal)
+	}
+	if !held {
+		return e.notHeld(ctx, p, in.Title)
 	}
 	if c == nil || c.copy.PreviewLayout == nil {
 		return refuse(probNotFound)
@@ -65,16 +68,17 @@ func (e *Engine) previews(req *request) response {
 }
 
 // offeredCopy is the copy of that ID of a title the peer may play here,
-// as the catalog sends it; nil for none.
-func (e *Engine) offeredCopy(ctx context.Context, p *PeerRecord, key, id string) (*offeredCopy, error) {
+// as the catalog sends it; nil for none. held says whether the title is
+// sent to the peer now, with any copy.
+func (e *Engine) offeredCopy(ctx context.Context, p *PeerRecord, key, id string) (c *offeredCopy, held bool, err error) {
 	copies, _, err := e.offeredCopies(ctx, p, key)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if i := slices.IndexFunc(copies, func(c offeredCopy) bool { return c.id() == id }); i >= 0 {
-		return &copies[i], nil
+		return &copies[i], true, nil
 	}
-	return nil, nil
+	return nil, len(copies) > 0, nil
 }
 
 // servePreviewSheet serves a sheet under a previews ticket: only its
@@ -130,9 +134,12 @@ func (e *Engine) lyrics(req *request) response {
 		return refuse(probNotFound)
 	}
 	ctx := req.r.Context()
-	c, err := e.offeredCopy(ctx, p, in.Title, in.VersionID)
+	c, held, err := e.offeredCopy(ctx, p, in.Title, in.VersionID)
 	if err != nil {
 		return refuse(probInternal)
+	}
+	if !held {
+		return e.notHeld(ctx, p, in.Title)
 	}
 	if c == nil || c.lyrics == "" {
 		return refuse(probNotFound)

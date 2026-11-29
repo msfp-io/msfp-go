@@ -383,3 +383,46 @@ func uncallableOff(t *testing.T, back bool) {
 		t.Errorf("U on A after: %+v", p)
 	}
 }
+
+// A signed 404 not-found on a part's call sends a hello at once while
+// this server can be called too (MSFP core section 9.2), at most once a
+// minute to a peer: so a peer that ended the pairing while this one was
+// down is seen gone.
+func TestNotFoundHelloWhileCallable(t *testing.T) {
+	ctx := context.Background()
+	clock := newClock(time.Now().Unix())
+	s := newSharing(t, filmHost(), msfp.Config{}, msfp.Config{Clock: clock})
+	hellos := func() int { waitAll(s.b, s.a); return len(s.a.exchanges("hello")) }
+	before := hellos()
+	never := msfp.PlayRequest{Title: "movie/tmdb/5"}
+	if _, err := s.b.eng.Play(ctx, s.onB.ID, never); err == nil {
+		t.Fatal("a title never held played")
+	}
+	if got := hellos(); got != before+1 {
+		t.Fatalf("hellos after a signed not-found: %d, want %d", got, before+1)
+	}
+	s.b.eng.Play(ctx, s.onB.ID, never)
+	if got := hellos(); got != before+1 {
+		t.Errorf("a second hello within the minute: %d", got)
+	}
+	clock.Add(61 * time.Second)
+	s.b.eng.Play(ctx, s.onB.ID, never)
+	if got := hellos(); got != before+2 {
+		t.Errorf("hellos a minute later: %d, want %d", got, before+2)
+	}
+	// The pairing ended while B was down: its next reading's signed 404
+	// brings the hello that tells it.
+	s.b.setDown(true)
+	if err := s.a.eng.End(ctx, s.onA.ID); err != nil {
+		t.Fatal(err)
+	}
+	s.b.setDown(false)
+	clock.Add(61 * time.Second)
+	if _, err := s.b.eng.ReadNow(ctx, s.onB.ID); err == nil {
+		t.Fatal("a reading of a peer that ended the pairing")
+	}
+	waitAll(s.b)
+	if p := onlyPeer(t, s.b.eng); p.State != msfp.Gone {
+		t.Errorf("B's view after the not-found: %+v", p.State)
+	}
+}
