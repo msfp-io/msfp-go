@@ -96,3 +96,10 @@ func (e *Engine) SeedGroupForTest(ctx context.Context, id string) error {
 func (e *Engine) ReceiveForTest(ctx context.Context, id string, events []wire.Envelope) error {
 	return e.receive(ctx, id, events, nil, "")
 }
+
+// SendMailForTest seals and sends a group mail as the engine does, with
+// any kind and answers: for tests of what a receiver does with mail it
+// never asked for.
+func (e *Engine) SendMailForTest(ctx context.Context, id, to, kind, answers string) error {
+	return e.sendMail(ctx, id, to, kind, answers)
+}

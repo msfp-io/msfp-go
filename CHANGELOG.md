@@ -16,6 +16,12 @@
   event signed with a new key whose `rotated` event hasn't arrived isn't
   kept either; it comes again with a later sync. The group vectors carry
   both attacks.
+- Groups: an `answer` mail is acted on only when it answers a request
+  this server sent that member, not expired, and when that member isn't
+  blocked nor refused (MSFP groups section 4.2). Before, any member could
+  send an unasked answer, and the receiver called `group-pair` and
+  linked with it, lifting a block (the blocked and refused checks ran
+  for requests only).
 
 ## v0.11.1 (2026-11-28): a play of a title no longer held is refused gone
 

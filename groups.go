@@ -1267,7 +1267,7 @@ func (e *Engine) gotMail(ctx context.Context, id string, m wire.Mail) {
 	var req GroupRequest
 	var waiting *GroupRequestWaiting
 	err := e.cfg.Store.Update(ctx, func(tx Tx) error {
-		waiting = nil
+		waiting, accept = nil, false
 		gt, err := groupsTx(tx)
 		if err != nil {
 			return err
@@ -1284,9 +1284,6 @@ func (e *Engine) gotMail(ctx context.Context, id string, m wire.Mail) {
 		if opened, err = wire.OpenMail(m, priv); err != nil || wire.CheckAddress(opened.Address) != nil {
 			return ErrNotFound
 		}
-		if m.Kind != "request" {
-			return nil
-		}
 		from := s.Members[m.From]
 		if from == nil {
 			return ErrNotFound // its sender left or was banned since
@@ -1295,6 +1292,21 @@ func (e *Engine) gotMail(ctx context.Context, id string, m wire.Mail) {
 		hash := sha256Sum(key)
 		if f, err := tx.Forgotten(hash); err != nil || f != nil && f.Blocked || slices.Contains(g.Refused, m.From) {
 			return cmpErr(err, ErrNotFound) // blocked or refused: dropped (core section 7.4)
+		}
+		if m.Kind == "answer" {
+			// Only an answer to a request this server sent that member,
+			// not expired (groups section 4.2): no member makes it pair by
+			// an answer it never asked for.
+			now := e.now()
+			if m.Answers == "" || !slices.ContainsFunc(g.Sent, func(x SentMail) bool {
+				return x.ID == m.Answers && x.To == m.From && x.Kind == "request" && x.Expires.After(now)
+			}) {
+				return ErrNotFound
+			}
+			return nil
+		}
+		if m.Kind != "request" {
+			return nil
 		}
 		if p, err := tx.PeerByKey(key); err != nil || p != nil {
 			if p != nil && !slices.Contains(p.Groups, id) {

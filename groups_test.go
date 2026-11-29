@@ -505,6 +505,55 @@ func TestGroupUncallableNewcomer(t *testing.T) {
 	}
 }
 
+// An answer N never asked for (it names no request N sent B) is dropped:
+// no member makes another pair by mail (groups section 4.2). The real
+// answer, to N's own request, still links them.
+func TestGroupUnaskedAnswer(t *testing.T) {
+	ctx := context.Background()
+	a := newServer(t, msfp.Config{Name: func() string { return "A" }})
+	b := newServer(t, msfp.Config{Name: func() string { return "B" }})
+	n := newServer(t, msfp.Config{Name: func() string { return "N" }})
+	if err := n.eng.SetUncallable(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	g, err := a.eng.CreateGroup(ctx, "Family", msfp.GroupSettingsDefault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joinGroup(t, a, b, g.ID)
+	joinGroup(t, a, n, g.ID)
+	for range 3 {
+		n.eng.RunOnce(ctx)
+		n.eng.SyncGroupsForTest(ctx)
+		settle(a, b, n)
+	}
+	gb, _ := b.eng.Group(ctx, g.ID)
+	if len(gb.Requests) != 1 {
+		t.Fatalf("B's requests from N: %+v", gb.Requests)
+	}
+	nID := memberView(gb, "N").ID
+	if err := b.eng.SendMailForTest(ctx, g.ID, nID, "answer", "not-a-request-of-N"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		settle(a, b, n)
+		n.eng.SyncGroupsForTest(ctx)
+	}
+	settle(a, b, n)
+	if p := peerNamed(t, n, "B"); p.State == msfp.Paired {
+		t.Fatalf("N paired with B on an answer it never asked for: %+v", p)
+	}
+	if err := b.eng.AcceptRequest(ctx, g.ID, gb.Requests[0].Mail); err != nil {
+		t.Fatal(err)
+	}
+	settle(a, b, n)
+	n.eng.SyncGroupsForTest(ctx)
+	settle(a, b, n)
+	if p := peerNamed(t, n, "B"); p.State != msfp.Paired {
+		t.Errorf("N's link with B after the real answer: %+v", p)
+	}
+}
+
 // Roles: an admin invites, a member can't; the owner gives the group to
 // its heir; an unban lets a server back; a block ends a member's link and
 // those of the members it invited.
