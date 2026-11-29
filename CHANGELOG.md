@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.12.0 (2026-11-29): hostile peers bounded, groups capped, playback ended at use
 
 ### Security
 - Groups: caps on what a copy keeps (MSFP groups section 3.2): at most
