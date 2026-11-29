@@ -273,3 +273,43 @@ func TestGroupOwnerEventNotCountingTakesOwnerSeq(t *testing.T) {
 		t.Fatalf("state: ownerSeq %d, name %q", s.OwnerSeq, s.Name)
 	}
 }
+
+// An event that claims another member's seq, signed with the claimer's own
+// key, is forged at once (groups section 3.2, item 4): it doesn't wait as
+// pending, nor move that member's highest seq (which would leave a gap in
+// its next event and freeze it), nor rank in its daily cap. A rotation's
+// new key is the member's from its rotated event on.
+func TestGroupEventOfAnotherMember(t *testing.T) {
+	a, a2, m := NewKey(), NewKey(), NewKey()
+	ka, ka2, km := Encode64(a.Public()), Encode64(a2.Public()), Encode64(m.Public())
+	now := time.Unix(1800000000, 0)
+	founded, g, _ := SignEvent(a, Event{Type: EventFounded, Signer: ka, Member: ka, Seq: 1, Date: now.Unix(), OwnerSeq: 1, Name: "F", Nonce: "AAAAAAAAAAAAAAAAAAAAAA"})
+	invite, _, _ := SignEvent(a, Event{Group: g, Type: EventJoined, Signer: ka, Member: ka, Seq: 2, Date: now.Unix(), OwnerSeq: 2, NewMember: km, Name: "M"})
+	claim, _, _ := SignEvent(m, Event{Group: g, Type: EventHeir, Signer: km, Member: ka, Seq: 4, Date: now.Unix(), OwnerSeq: 4, Target: km})
+	envs := []Envelope{founded, invite, claim}
+	s, results := ComputeGroup(g, envs)
+	if _, id, _ := CheckEvent(claim, g, now); results[id].Verdict != Forged {
+		t.Errorf("M's event in A's name: %+v, not forged", results[id])
+	}
+	if h := s.Highest(ka); h != 2 {
+		t.Errorf("A's highest seq %d after M's claim, not 2", h)
+	}
+	if s.Members[km] == nil {
+		t.Error("M isn't a member")
+	}
+	// A rotates to a2; its next event, signed with a2, counts.
+	msg := rotationStatement(a.Public(), a2.Public(), nil, now.Unix())
+	st := `{"oldKey":"` + ka + `","newKey":"` + ka2 + `","nextCommitment":"","date":` + strconv.FormatInt(now.Unix(), 10) +
+		`,"oldSignature":"` + Encode64(a.sign(msg)) + `","newSignature":"` + Encode64(a2.sign(msg)) + `"}`
+	rotated, _, _ := SignEvent(a2, Event{Group: g, Type: EventRotated, Signer: ka2, Member: ka, Seq: 3, Date: now.Unix(), Statement: json.RawMessage(st)})
+	after, _, _ := SignEvent(a2, Event{Group: g, Type: EventHeir, Signer: ka2, Member: ka, Seq: 4, Date: now.Unix(), OwnerSeq: 3, Target: km})
+	s, results = ComputeGroup(g, append(envs, rotated, after))
+	for name, e := range map[string]Envelope{"the rotation": rotated, "an event with the new key": after} {
+		if _, id, _ := CheckEvent(e, g, now); results[id].Verdict != Counted {
+			t.Errorf("%s: %+v", name, results[id])
+		}
+	}
+	if s.Heir != km {
+		t.Errorf("heir %q", s.Heir)
+	}
+}

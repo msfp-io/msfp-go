@@ -364,8 +364,22 @@ func ComputeGroup(group string, envs []Envelope) (*GroupState, map[string]EventR
 		events = append(events, &kept{ev: ev, b: b, id: id})
 	}
 	slices.SortFunc(events, func(a, b *kept) int { return strings.Compare(a.id, b.id) })
+	// Only events signed with one of their member's keys are kept (section
+	// 3.2, item 4): the others are forged, set aside before the cap, the
+	// replay and the members' highest seq, ready or not.
+	keys := memberKeys(events)
+	var forged []*kept
+	ours := events[:0]
+	for _, k := range events {
+		if keys[k.ev.Member][k.ev.Signer] {
+			ours = append(ours, k)
+		} else {
+			forged = append(forged, k)
+		}
+	}
+	events = ours
 	// The daily cap: each inviter's joined events of a UTC day, in date
-	// then ID order (section 3.5).
+	// then ID order, among those kept (section 3.5).
 	capRank := map[string]int{}
 	byDay := map[string][]*kept{}
 	for _, k := range events {
@@ -390,6 +404,9 @@ func ComputeGroup(group string, envs []Envelope) (*GroupState, map[string]EventR
 			break
 		}
 		c = next
+	}
+	for _, k := range forged {
+		results[k.id] = EventResult{Event: k.ev, Verdict: Forged, Reason: "signer isn't one of its member's keys"}
 	}
 	return s, results
 }
@@ -479,9 +496,17 @@ func (s *GroupState) signedByMember(ev Event) bool {
 	if ev.Type != EventRotated {
 		return ev.Signer == cur
 	}
+	oldKey, ok := rotationFrom(ev)
+	return ok && oldKey == cur
+}
+
+// rotationFrom is the old key a rotated event's statement moves from,
+// when the statement is to the event's signer and verifies under both
+// keys; false otherwise.
+func rotationFrom(ev Event) (string, bool) {
 	var st rotationStatementJSON
-	if DecodeEntry(ev.Statement, &st) != nil || st.OldKey != cur || st.NewKey != ev.Signer {
-		return false
+	if DecodeEntry(ev.Statement, &st) != nil || st.NewKey != ev.Signer {
+		return "", false
 	}
 	old, _ := Decode64(st.OldKey, 32)
 	nu, _ := Decode64(st.NewKey, 32)
@@ -492,7 +517,36 @@ func (s *GroupState) signedByMember(ev Event) bool {
 	os, ok1 := Decode64(st.OldSignature, 64)
 	ns, ok2 := Decode64(st.NewSignature, 64)
 	msg := rotationStatement(old, nu, commitment, st.Date)
-	return ok1 && ok2 && ValidKey(nu) && verify(old, msg, os) && verify(nu, msg, ns)
+	if !ok1 || !ok2 || !ValidKey(nu) || !verify(old, msg, os) || !verify(nu, msg, ns) {
+		return "", false
+	}
+	return st.OldKey, true
+}
+
+// memberKeys are each member's keys among the events (groups section
+// 3.2, item 4): its member ID, and the new key of each of its rotated
+// events whose statement verifies under a key already its own. Worked out
+// before any replay and whatever their order: no event that claims
+// another member can extend it.
+func memberKeys(events []*kept) map[string]map[string]bool {
+	keys := map[string]map[string]bool{}
+	for _, k := range events {
+		if keys[k.ev.Member] == nil {
+			keys[k.ev.Member] = map[string]bool{k.ev.Member: true}
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, k := range events {
+			if k.ev.Type != EventRotated || keys[k.ev.Member][k.ev.Signer] {
+				continue
+			}
+			if old, ok := rotationFrom(k.ev); ok && keys[k.ev.Member][old] {
+				keys[k.ev.Member][k.ev.Signer], changed = true, true
+			}
+		}
+	}
+	return keys
 }
 
 // failing is an event that is ready but whose rules don't hold now: it

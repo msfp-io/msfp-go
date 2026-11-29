@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Security
+- Groups: an event is kept only when its `signer` is one of its
+  `member`'s keys (its member ID, or a key its own verified `rotated`
+  events give), worked out before the replay (MSFP groups section 3.2,
+  item 4). Before, an event claiming another member, signed with the
+  claimer's own key and ahead of that member's seq, waited as pending:
+  it still ranked in the daily invitation cap, so one member could push
+  real invitations past the cap and strip members out of the group on
+  every copy, and it raised that member's highest seq, so one forged event
+  froze any member, the owner included (no ban, no leave, no dissolve).
+  Such events are now forged at once, dropped and never passed on. An
+  event signed with a new key whose `rotated` event hasn't arrived isn't
+  kept either; it comes again with a later sync. The group vectors carry
+  both attacks.
+
 ## v0.11.1 (2026-11-28): a play of a title no longer held is refused gone
 
 ### Fixed

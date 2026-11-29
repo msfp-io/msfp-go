@@ -184,7 +184,7 @@
       "signature": "VBn2M7u7F7BvFgfPFIKIhXoDpOLrUW383prGj4TfNM1CVvicV6qQ5esSH3Gd7Wb6ljlWh6YQ1RDsXnLW7VH0CA",
       "id": "sn-GJz8PnuhcQddUTyZ9tM0AGJ7jKEMPBqAFe6Kl8Vo",
       "valid": false,
-      "reason": "forged: signer isn't the member's key in force"
+      "reason": "not kept: signer isn't one of its member's keys"
     },
     {
       "name": "a broken signature",
@@ -221,6 +221,60 @@
       "id": "eO5nmvG_5bnAS7_tr5KwPuS4aIxQLdTATnqRkiJTnns",
       "valid": false,
       "reason": "refused: equivocation: another event with this seq"
+    },
+    {
+      "name": "C claims an event of A's two seqs ahead (a gap in A's seqs): not kept",
+      "payload": "{\"date\":1800086940,\"group\":\"n6R6P0raBMJtddE2Cj5nV5-zUntENOUckdWYfgiZMyQ\",\"member\":\"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg\",\"ownerSeq\":9,\"seq\":9,\"signer\":\"ob_WJZGnhjJwgHnKYlB4fQ5X0C05ozBUhULn4Aateik\",\"target\":\"ob_WJZGnhjJwgHnKYlB4fQ5X0C05ozBUhULn4Aateik\",\"type\":\"heir\"}",
+      "event": "eyJkYXRlIjoxODAwMDg2OTQwLCJncm91cCI6Im42UjZQMHJhQk1KdGRkRTJDajVuVjUtelVudEVOT1Vja2RXWWZnaVpNeVEiLCJtZW1iZXIiOiJBNkVIdl9QT0VMNGRjTjBZNTB2QW1XZmsxakNicFExZkhkeUdaQkpWTWJnIiwib3duZXJTZXEiOjksInNlcSI6OSwic2lnbmVyIjoib2JfV0paR25oakp3Z0huS1lsQjRmUTVYMEMwNW96QlVoVUxuNEFhdGVpayIsInRhcmdldCI6Im9iX1dKWkduaGpKd2dIbktZbEI0ZlE1WDBDMDVvekJVaFVMbjRBYXRlaWsiLCJ0eXBlIjoiaGVpciJ9",
+      "signature": "UI_gIsYbyL_njy3I3tnoZXu2bI4g7BCd3150ihJpW9kwhWoDFOzcsjnnbrxLwbqMuJNBmaCyAa4uUIGd-MFTDA",
+      "id": "eXMKg4ScNcfg4wH3n9urwl1BN7fNwslPbRSQE1bcDn8",
+      "valid": false,
+      "reason": "not kept: signer isn't one of its member's keys"
+    },
+    {
+      "name": "C claims A's joined 1, dated earlier the same day: not kept",
+      "payload": "{\"date\":1800086401,\"group\":\"n6R6P0raBMJtddE2Cj5nV5-zUntENOUckdWYfgiZMyQ\",\"member\":\"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg\",\"name\":\"X\",\"newMember\":\"R3w49Fcm3sro29DuD_4G_JuepLofU4vISozyUbnF6GQ\",\"ownerSeq\":100,\"seq\":100,\"signer\":\"ob_WJZGnhjJwgHnKYlB4fQ5X0C05ozBUhULn4Aateik\",\"type\":\"joined\"}",
+      "event": "eyJkYXRlIjoxODAwMDg2NDAxLCJncm91cCI6Im42UjZQMHJhQk1KdGRkRTJDajVuVjUtelVudEVOT1Vja2RXWWZnaVpNeVEiLCJtZW1iZXIiOiJBNkVIdl9QT0VMNGRjTjBZNTB2QW1XZmsxakNicFExZkhkeUdaQkpWTWJnIiwibmFtZSI6IlgiLCJuZXdNZW1iZXIiOiJSM3c0OUZjbTNzcm8yOUR1RF80R19KdWVwTG9mVTR2SVNvenlVYm5GNkdRIiwib3duZXJTZXEiOjEwMCwic2VxIjoxMDAsInNpZ25lciI6Im9iX1dKWkduaGpKd2dIbktZbEI0ZlE1WDBDMDVvekJVaFVMbjRBYXRlaWsiLCJ0eXBlIjoiam9pbmVkIn0",
+      "signature": "emrUBHmhofRz4VLoAvUWt6vxFHdEQXSazCSiR7JFzcYVxamg11HMiUiXpQq2ok8K8glY_eNpqsCItIVD-SunDQ",
+      "id": "Y55n_ge77kOc6OlrebIRzVqRsWVBmZwie7hXRgqNDYQ",
+      "valid": false,
+      "reason": "not kept: signer isn't one of its member's keys"
+    },
+    {
+      "name": "C claims A's joined 2, dated earlier the same day: not kept",
+      "payload": "{\"date\":1800086401,\"group\":\"n6R6P0raBMJtddE2Cj5nV5-zUntENOUckdWYfgiZMyQ\",\"member\":\"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg\",\"name\":\"X\",\"newMember\":\"WdBdMIUZwOYNusMSb-zxmh9blu9qtKW21s2q_DhOGJ4\",\"ownerSeq\":101,\"seq\":101,\"signer\":\"ob_WJZGnhjJwgHnKYlB4fQ5X0C05ozBUhULn4Aateik\",\"type\":\"joined\"}",
+      "event": "eyJkYXRlIjoxODAwMDg2NDAxLCJncm91cCI6Im42UjZQMHJhQk1KdGRkRTJDajVuVjUtelVudEVOT1Vja2RXWWZnaVpNeVEiLCJtZW1iZXIiOiJBNkVIdl9QT0VMNGRjTjBZNTB2QW1XZmsxakNicFExZkhkeUdaQkpWTWJnIiwibmFtZSI6IlgiLCJuZXdNZW1iZXIiOiJXZEJkTUlVWndPWU51c01TYi16eG1oOWJsdTlxdEtXMjFzMnFfRGhPR0o0Iiwib3duZXJTZXEiOjEwMSwic2VxIjoxMDEsInNpZ25lciI6Im9iX1dKWkduaGpKd2dIbktZbEI0ZlE1WDBDMDVvekJVaFVMbjRBYXRlaWsiLCJ0eXBlIjoiam9pbmVkIn0",
+      "signature": "LkeC8I1c1aRW9Dc1tRgWPvnlSdLtkmXSvA1LBZtCCfJ2giW-lFzeeHcT6qiHDgGJj5rmJEkWnITsadI1izaCBQ",
+      "id": "ooFtgRzhidC_7VE_b-YVHuRMpEUDtD6q9ToNFPu6hXU",
+      "valid": false,
+      "reason": "not kept: signer isn't one of its member's keys"
+    },
+    {
+      "name": "C claims A's joined 3, dated earlier the same day: not kept",
+      "payload": "{\"date\":1800086401,\"group\":\"n6R6P0raBMJtddE2Cj5nV5-zUntENOUckdWYfgiZMyQ\",\"member\":\"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg\",\"name\":\"X\",\"newMember\":\"YL2vZbshAz1FOE31ezmgd57fAMkHNss5UkcgPirK6uM\",\"ownerSeq\":102,\"seq\":102,\"signer\":\"ob_WJZGnhjJwgHnKYlB4fQ5X0C05ozBUhULn4Aateik\",\"type\":\"joined\"}",
+      "event": "eyJkYXRlIjoxODAwMDg2NDAxLCJncm91cCI6Im42UjZQMHJhQk1KdGRkRTJDajVuVjUtelVudEVOT1Vja2RXWWZnaVpNeVEiLCJtZW1iZXIiOiJBNkVIdl9QT0VMNGRjTjBZNTB2QW1XZmsxakNicFExZkhkeUdaQkpWTWJnIiwibmFtZSI6IlgiLCJuZXdNZW1iZXIiOiJZTDJ2WmJzaEF6MUZPRTMxZXptZ2Q1N2ZBTWtITnNzNVVrY2dQaXJLNnVNIiwib3duZXJTZXEiOjEwMiwic2VxIjoxMDIsInNpZ25lciI6Im9iX1dKWkduaGpKd2dIbktZbEI0ZlE1WDBDMDVvekJVaFVMbjRBYXRlaWsiLCJ0eXBlIjoiam9pbmVkIn0",
+      "signature": "i4nrr5EUfuhC_kBBB0scK-8oeVoZOB44GBCeJbQ6TReVGB6CJqaH1msIpdLjWDnHJQY14eGeVQjBtMmfJRqNCw",
+      "id": "sxISOrYfSKLpAAHpSStDqJ9TK6fYcV4ZmjWr0OVKsQw",
+      "valid": false,
+      "reason": "not kept: signer isn't one of its member's keys"
+    },
+    {
+      "name": "C claims A's joined 4, dated earlier the same day: not kept",
+      "payload": "{\"date\":1800086401,\"group\":\"n6R6P0raBMJtddE2Cj5nV5-zUntENOUckdWYfgiZMyQ\",\"member\":\"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg\",\"name\":\"X\",\"newMember\":\"WhkX-tFSFutcT6UQEo34gp_wAtNeMzKN384y-5tnliI\",\"ownerSeq\":103,\"seq\":103,\"signer\":\"ob_WJZGnhjJwgHnKYlB4fQ5X0C05ozBUhULn4Aateik\",\"type\":\"joined\"}",
+      "event": "eyJkYXRlIjoxODAwMDg2NDAxLCJncm91cCI6Im42UjZQMHJhQk1KdGRkRTJDajVuVjUtelVudEVOT1Vja2RXWWZnaVpNeVEiLCJtZW1iZXIiOiJBNkVIdl9QT0VMNGRjTjBZNTB2QW1XZmsxakNicFExZkhkeUdaQkpWTWJnIiwibmFtZSI6IlgiLCJuZXdNZW1iZXIiOiJXaGtYLXRGU0Z1dGNUNlVRRW8zNGdwX3dBdE5lTXpLTjM4NHktNXRubGlJIiwib3duZXJTZXEiOjEwMywic2VxIjoxMDMsInNpZ25lciI6Im9iX1dKWkduaGpKd2dIbktZbEI0ZlE1WDBDMDVvekJVaFVMbjRBYXRlaWsiLCJ0eXBlIjoiam9pbmVkIn0",
+      "signature": "WA_Cak0CEr860P37NylEaIHPUa_Axca17EJEWlEw_Xl738PRpxwMjXER5wquX7b0yL9EfQ-WCX1HmGVBB1G9AQ",
+      "id": "tK-_-7fMrOcVyqUc_NIfNIhiP_7pGaDZvlHtzPlTlvQ",
+      "valid": false,
+      "reason": "not kept: signer isn't one of its member's keys"
+    },
+    {
+      "name": "C claims A's joined 5, dated earlier the same day: not kept",
+      "payload": "{\"date\":1800086401,\"group\":\"n6R6P0raBMJtddE2Cj5nV5-zUntENOUckdWYfgiZMyQ\",\"member\":\"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg\",\"name\":\"X\",\"newMember\":\"4DiIU29LXEvG56sfrYdeAWh5yrpgIPm3NAitLqmMheo\",\"ownerSeq\":104,\"seq\":104,\"signer\":\"ob_WJZGnhjJwgHnKYlB4fQ5X0C05ozBUhULn4Aateik\",\"type\":\"joined\"}",
+      "event": "eyJkYXRlIjoxODAwMDg2NDAxLCJncm91cCI6Im42UjZQMHJhQk1KdGRkRTJDajVuVjUtelVudEVOT1Vja2RXWWZnaVpNeVEiLCJtZW1iZXIiOiJBNkVIdl9QT0VMNGRjTjBZNTB2QW1XZmsxakNicFExZkhkeUdaQkpWTWJnIiwibmFtZSI6IlgiLCJuZXdNZW1iZXIiOiI0RGlJVTI5TFhFdkc1NnNmcllkZUFXaDV5cnBnSVBtM05BaXRMcW1NaGVvIiwib3duZXJTZXEiOjEwNCwic2VxIjoxMDQsInNpZ25lciI6Im9iX1dKWkduaGpKd2dIbktZbEI0ZlE1WDBDMDVvekJVaFVMbjRBYXRlaWsiLCJ0eXBlIjoiam9pbmVkIn0",
+      "signature": "Ga2Ku0KKFPeLAYyntnvTD4nqMdlx-VHrwbIE6jltyg9LOXCxEVmSaQ4-5H4B9TDteTGZlf-wGkPjgJKXvNqpAw",
+      "id": "p6hYLC8_aX6EqjELSQG4KpQdvqfOiuPMWkbrlNjySuk",
+      "valid": false,
+      "reason": "not kept: signer isn't one of its member's keys"
     }
   ],
   "state": {
