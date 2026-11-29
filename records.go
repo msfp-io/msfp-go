@@ -235,11 +235,17 @@ type GroupRecord struct {
 	Hidden []HiddenLibrary `json:"hidden,omitempty"`
 	// Requests wait for this server's operator; Refused are members
 	// whose requests it refused; Sent are the requests and answers it
-	// sent, until used or expired; Used the mail IDs a group-pair used.
+	// sent, until used or expired; Spent the mail IDs a group-pair used,
+	// until they would have expired (Used: those a former version kept,
+	// without their expiry). Handled are the mails to this server it
+	// handled, until they expire: one that comes back isn't kept again
+	// (MSFP groups section 5).
 	Requests []GroupRequest `json:"requests,omitempty"`
 	Refused  []string       `json:"refused,omitempty"`
 	Sent     []SentMail     `json:"sent,omitempty"`
 	Used     []string       `json:"used,omitempty"`
+	Spent    []MailMark     `json:"spent,omitempty"`
+	Handled  []MailMark     `json:"handled,omitempty"`
 	Synced   time.Time      `json:"synced,omitzero"`
 	// Joining is when this server called group-join to join through Via,
 	// a peer already (zero: it used pair). It gives up 30 days after.
@@ -282,6 +288,12 @@ type GroupRequest struct {
 	Inbound        bool      `json:"inbound"`
 	Pins           []string  `json:"pins,omitempty"`
 	Received       time.Time `json:"received"`
+}
+
+// MailMark is a mail's ID remembered until it expires (Unix seconds).
+type MailMark struct {
+	ID      string `json:"id"`
+	Expires int64  `json:"expires"`
 }
 
 // SentMail is a request or an answer this server sent, waiting for the

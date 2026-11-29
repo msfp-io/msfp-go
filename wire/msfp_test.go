@@ -193,13 +193,13 @@ func TestSignedRequestRefused(t *testing.T) {
 
 func TestNoncesForgotten(t *testing.T) {
 	var n Nonces
-	if !n.add("k", "a", now, true) || n.add("k", "a", now, true) {
+	if !n.add("k", "a", now, memKnown) || n.add("k", "a", now, memKnown) {
 		t.Fatal("a nonce must be accepted once")
 	}
-	if !n.add("other", "a", now, true) {
+	if !n.add("other", "a", now, memKnown) {
 		t.Fatal("another key's nonce refused")
 	}
-	n.add("k", "b", now.Add(2*MaxSkew+2*time.Minute), true)
+	n.add("k", "b", now.Add(2*MaxSkew+2*time.Minute), memKnown)
 	if _, kept := n.seen["k"]["a"]; kept {
 		t.Fatal("an old nonce was kept")
 	}
@@ -230,16 +230,16 @@ func TestStrangersFillNoMemory(t *testing.T) {
 	var n Nonces
 	// One server asking far past its room (its refused requests count).
 	for i := range 120_000 {
-		n.add("k", fmt.Sprint(i), now, true)
+		n.add("k", fmt.Sprint(i), now, memKnown)
 	}
-	if n.add("k", "one more", now, true) {
+	if n.add("k", "one more", now, memKnown) {
 		t.Fatal("past the cap, a nonce was remembered")
 	}
 	// Another paired server isn't crowded out by the first.
-	if !n.add("other", "one more", now, true) {
+	if !n.add("other", "one more", now, memKnown) {
 		t.Fatal("one server's nonces filled another's room")
 	}
-	if !n.add("k", "later", now.Add(2*MaxSkew+2*time.Minute), true) {
+	if !n.add("k", "later", now.Add(2*MaxSkew+2*time.Minute), memKnown) {
 		t.Fatal("room didn't come back once the old ones went")
 	}
 }
@@ -308,16 +308,53 @@ func TestStrangersOwnMemory(t *testing.T) {
 	n := &Nonces{}
 	now := time.Now()
 	for i := range maxStrangerNonces {
-		n.add("k", fmt.Sprint("s", i), now, false)
+		n.add("k", fmt.Sprint("s", i), now, memStranger)
 	}
-	if n.add("k", "one more stranger", now, false) {
+	if n.add("k", "one more stranger", now, memStranger) {
 		t.Error("strangers past their cap")
 	}
-	if !n.add("p", "a paired server", now, true) {
+	if !n.add("p", "a paired server", now, memKnown) {
 		t.Error("a paired server refused")
 	}
-	if n.add("p", "a paired server", now, false) {
+	if n.add("p", "a paired server", now, memStranger) {
 		t.Error("a nonce twice")
+	}
+}
+
+// Group members heard on group-pair fill a memory of their own (MSFP
+// groups section 8): a member hammering group-pair crowds out no server
+// using a code, nor the other way.
+func TestGroupPairOwnMemory(t *testing.T) {
+	n := &Nonces{}
+	now := time.Now()
+	for i := range maxStrangerNonces {
+		n.add("m", fmt.Sprint("g", i), now, memMember)
+	}
+	if n.add("m", "one more", now, memMember) {
+		t.Error("group-pair's memory past its cap")
+	}
+	if !n.add("s", "a server using a code", now, memStranger) {
+		t.Error("a server using a code refused while group-pair's memory is full")
+	}
+	if n.add("s", "a server using a code", now, memMember) {
+		t.Error("a nonce twice, across memories")
+	}
+	// Through a Verifier: OwnMemory puts group-pair's callers apart.
+	k := NewKey()
+	v := &Verifier{Host: "films.example.org", Seen: &Nonces{},
+		Admit:     func(*http.Request, ed25519.PublicKey) (bool, bool) { return true, false },
+		OwnMemory: func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/group-pair") }}
+	for i := range maxStrangerNonces {
+		body := []byte(fmt.Sprintf(`{"a":%d}`, i))
+		req, _ := request(k, "POST", "/api/v1/federation/group-pair", body, now)
+		if _, err := v.Check(req, body, now); err != nil {
+			t.Fatalf("group-pair %d: %v", i, err)
+		}
+	}
+	body := []byte(`{"pair":1}`)
+	req, _ := request(k, "POST", "/api/v1/federation/pair", body, now)
+	if _, err := v.Check(req, body, now); err != nil {
+		t.Errorf("pair refused once group-pair's memory is full: %v", err)
 	}
 }
 

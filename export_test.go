@@ -94,8 +94,73 @@ func (e *Engine) SeedGroupForTest(ctx context.Context, id string) error {
 
 // ReceiveForTest is receive: events as a member passes them on.
 func (e *Engine) ReceiveForTest(ctx context.Context, id string, events []wire.Envelope) error {
-	return e.receive(ctx, id, events, nil, "")
+	_, err := e.receive(ctx, id, events, nil, "")
+	return err
 }
+
+// ReceiveMailForTest is receive with mail, as a member passes it on.
+func (e *Engine) ReceiveMailForTest(ctx context.Context, id string, mail []wire.Envelope) error {
+	_, err := e.receive(ctx, id, nil, mail, "")
+	return err
+}
+
+// GroupRecordForTest is a group's record as stored.
+func (e *Engine) GroupRecordForTest(ctx context.Context, id string) (*GroupRecord, error) {
+	var out *GroupRecord
+	err := e.cfg.Store.Read(ctx, func(tx Tx) error {
+		g, err := tx.(GroupsTx).Group(id)
+		out = g
+		return err
+	})
+	return out, err
+}
+
+// GroupMemberKeyForTest is the lookup group-pair's admission makes.
+func (e *Engine) GroupMemberKeyForTest(ctx context.Context, key []byte) bool {
+	return e.memberKey(ctx, wire.Encode64(key))
+}
+
+// SignGroupEventForTest signs an event of this server's in a group as
+// given (its seq and date untouched, nothing checked): for tests of what
+// a copy keeps from a member that floods it.
+func (e *Engine) SignGroupEventForTest(id string, ev wire.Event) wire.Envelope {
+	ev.Group, ev.Signer, ev.Member = id, wire.Encode64(e.current().Public()), wire.Encode64(e.current().Public())
+	env, _, _ := wire.SignEvent(e.current(), ev)
+	return env
+}
+
+// GroupMailForTest is the mail a group's copy keeps.
+func (e *Engine) GroupMailForTest(ctx context.Context, id string) []wire.Envelope {
+	g, _ := e.GroupRecordForTest(ctx, id)
+	var out []wire.Envelope
+	if g != nil {
+		for _, m := range g.Mail {
+			out = append(out, wire.Envelope{Mail: m.Mail, Signature: m.Signature})
+		}
+	}
+	return out
+}
+
+// DropGroupMailForTest drops the mail a group's copy keeps, as if pushed
+// out by others'.
+func (e *Engine) DropGroupMailForTest(ctx context.Context, id string) error {
+	return e.updateGroup(ctx, id, func(g *GroupRecord) { g.Mail = nil })
+}
+
+// BlockedForTest says whether a key is recorded blocked.
+func (e *Engine) BlockedForTest(ctx context.Context, key []byte) bool {
+	blocked := false
+	_ = e.cfg.Store.Read(ctx, func(tx Tx) error {
+		f, err := tx.Forgotten(sha256Of(key))
+		blocked = f != nil && f.Blocked
+		return err
+	})
+	return blocked
+}
+
+// ComputesForTest counts the group states computed (not taken from what
+// was kept).
+func ComputesForTest() int64 { return computes.Load() }
 
 // SendMailForTest seals and sends a group mail as the engine does, with
 // any kind and answers: for tests of what a receiver does with mail it
@@ -103,3 +168,6 @@ func (e *Engine) ReceiveForTest(ctx context.Context, id string, events []wire.En
 func (e *Engine) SendMailForTest(ctx context.Context, id, to, kind, answers string) error {
 	return e.sendMail(ctx, id, to, kind, answers)
 }
+
+// PublicKeyForTest is this server's current key.
+func (e *Engine) PublicKeyForTest() []byte { return e.current().Public() }

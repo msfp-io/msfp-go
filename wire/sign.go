@@ -243,6 +243,11 @@ type Verifier struct {
 	// server's whose pairing ended: its request, signed and new, gets
 	// ErrForgotten (and a signed "unknown"), not ErrSignature.
 	Forgotten func(r *http.Request, key ed25519.PublicKey) bool
+	// OwnMemory, when set, says whether a request from a key that isn't a
+	// known server's goes in a nonce memory of its own, apart from those
+	// of servers using a pairing code: group-pair's, from members of the
+	// receiver's groups (groups section 8). Nil: none does.
+	OwnMemory func(r *http.Request) bool
 }
 
 // ErrForgotten: a valid request from a server whose pairing with this one
@@ -341,7 +346,7 @@ func (v *Verifier) Check(r *http.Request, body []byte, now time.Time) (Verified,
 			if v.Seen == nil {
 				v.Seen = &Nonces{}
 			}
-			if !v.Seen.add(string(key), nonce, now, false) {
+			if !v.Seen.add(string(key), nonce, now, memStranger) {
 				return Verified{}, ErrSignature
 			}
 			return Verified{Key: ed25519.PublicKey(key), Nonce: nonce, Former: former}, ErrForgotten
@@ -350,7 +355,14 @@ func (v *Verifier) Check(r *http.Request, body []byte, now time.Time) (Verified,
 	if v.Seen == nil {
 		v.Seen = &Nonces{}
 	}
-	if !v.Seen.add(string(key), nonce, now, known) {
+	mem := memKnown
+	if !known {
+		mem = memStranger
+		if v.OwnMemory != nil && v.OwnMemory(r) {
+			mem = memMember
+		}
+	}
+	if !v.Seen.add(string(key), nonce, now, mem) {
 		return Verified{}, ErrSignature
 	}
 	return Verified{Key: ed25519.PublicKey(key), Nonce: nonce, Known: known, Former: former}, nil
@@ -367,8 +379,19 @@ func (v *Verifier) Check(r *http.Request, body []byte, now time.Time) (Verified,
 // allowed is the one refused.
 const maxNoncesPerKey = 20_000
 
-// maxStrangerNonces caps those of strangers' requests (servers pairing).
+// maxStrangerNonces caps those of strangers' requests (servers pairing),
+// and, apart, those of group members heard on group-pair.
 const maxStrangerNonces = 1_000
+
+// The nonce memories: a known server's, a stranger's using a code, a
+// group member's on group-pair.
+type memory int
+
+const (
+	memKnown memory = iota
+	memStranger
+	memMember
+)
 
 // Nonces remembers the nonces of the requests accepted within the last
 // 2×MaxSkew, each with the key that signed it: any older request is
@@ -386,6 +409,7 @@ type Nonces struct {
 	mu        sync.Mutex
 	seen      map[string]map[string]time.Time // known servers', by key, then nonce
 	strangers map[string]time.Time            // others' (key + nonce), heard while a code is live
+	members   map[string]time.Time            // group members' on group-pair (key + nonce)
 	last      time.Time                       // when the old ones were last cleared
 }
 
@@ -402,32 +426,44 @@ func (n *Nonces) before(when int64) bool {
 
 // add remembers a request's nonce, signed by key: false when it was seen
 // already, or there's no room for it.
-func (n *Nonces) add(key, nonce string, now time.Time, known bool) bool {
+func (n *Nonces) add(key, nonce string, now time.Time, mem memory) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.seen == nil {
-		n.seen, n.strangers = map[string]map[string]time.Time{}, map[string]time.Time{}
+		n.seen, n.strangers, n.members = map[string]map[string]time.Time{}, map[string]time.Time{}, map[string]time.Time{}
 	}
-	full := len(n.strangers) >= maxStrangerNonces
-	if known {
+	var full bool
+	switch mem {
+	case memKnown:
 		full = len(n.seen[key]) >= maxNoncesPerKey
+	case memStranger:
+		full = len(n.strangers) >= maxStrangerNonces
+	default:
+		full = len(n.members) >= maxStrangerNonces
 	}
 	// Full, the old ones are cleared once a second at most: a server
 	// asking past its room doesn't make each request go through them all.
 	if now.Sub(n.last) > time.Minute || full && now.Sub(n.last) >= time.Second {
 		n.forget(now)
 	}
-	// A nonce is refused if either memory has it.
+	// A nonce is refused if any memory has it.
 	_, dup := n.seen[key][nonce]
 	_, dupStranger := n.strangers[key+nonce]
+	_, dupMember := n.members[key+nonce]
 	switch {
-	case dup || dupStranger:
+	case dup || dupStranger || dupMember:
 		return false
-	case !known:
+	case mem == memStranger:
 		if len(n.strangers) >= maxStrangerNonces {
 			return false
 		}
 		n.strangers[key+nonce] = now
+		return true
+	case mem == memMember:
+		if len(n.members) >= maxStrangerNonces {
+			return false
+		}
+		n.members[key+nonce] = now
 		return true
 	}
 	m := n.seen[key]
@@ -453,6 +489,7 @@ func (n *Nonces) forget(now time.Time) {
 		}
 	}
 	maps.DeleteFunc(n.strangers, func(_ string, t time.Time) bool { return old(t) })
+	maps.DeleteFunc(n.members, func(_ string, t time.Time) bool { return old(t) })
 	n.last = now
 }
 

@@ -108,7 +108,8 @@ func (e *Engine) newVerifier() {
 	if v := e.verifier.Load(); v != nil && v.Host == host {
 		return
 	}
-	e.verifier.Store(&wire.Verifier{Host: host, Former: e.formerHost, Seen: e.nonces, Admit: e.admit, Forgotten: e.forgotten})
+	e.verifier.Store(&wire.Verifier{Host: host, Former: e.formerHost, Seen: e.nonces, Admit: e.admit, Forgotten: e.forgotten,
+		OwnMemory: groupPairCall})
 }
 
 // SetAddress is the host's address changing (its settings, a new name or

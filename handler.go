@@ -279,7 +279,7 @@ func (e *Engine) admit(r *http.Request, key ed25519.PublicKey) (heard, known boo
 	if p, err := e.peerHeard(r, key); err == nil && p != nil {
 		return true, true
 	}
-	if strings.HasSuffix(r.URL.Path, "/"+callGroupPair) {
+	if groupPairCall(r) {
 		// A member of one of our groups, on group-pair (MSFP groups
 		// section 8): heard as a stranger, with a nonce memory of its own.
 		return e.groupMember(r, key), false
@@ -299,6 +299,11 @@ func (e *Engine) admit(r *http.Request, key ed25519.PublicKey) (heard, known boo
 	})
 	return err == nil && live, false
 }
+
+// groupPairCall says whether a request is group-pair's, whose callers
+// that aren't known servers get a nonce memory of their own (MSFP groups
+// section 8).
+func groupPairCall(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/"+callGroupPair) }
 
 // forgotten says whether a key is a server's whose pairing with this
 // one ended, and that isn't a peer again; or this server's own current

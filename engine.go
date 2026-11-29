@@ -89,6 +89,10 @@ type Engine struct {
 	relaySlots, peerRelaySlots *slots
 	smallGate, sheetGate       chan struct{}
 
+	// groupStates is the state each group's events last gave, and its
+	// members' keys (groupcaps.go).
+	groupStates groupStates
+
 	// events waiting to be told, and whether someone is telling them
 	// (notify).
 	evMu    sync.Mutex

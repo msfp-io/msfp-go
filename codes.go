@@ -402,6 +402,13 @@ func (e *Engine) pair(req *request) response {
 		if err != nil || !wire.CheckPairingProof(secret, req.v.Key, body.Address, body.Proof) {
 			return ErrNotFound
 		}
+		// A group's code works while its maker holds the right to invite
+		// (MSFP groups section 2): checked now, on this server's copy.
+		if c.Group != "" {
+			if ok, err := e.mayInvite(tx, c.Group); err != nil || !ok {
+				return cmpErr(err, ErrNotFound)
+			}
+		}
 		if q, err := tx.PeerByKey(req.v.Key); err != nil || q != nil {
 			known = q != nil
 			if err == nil {
@@ -420,9 +427,16 @@ func (e *Engine) pair(req *request) response {
 		}
 		p.JoiningGroup = c.Group
 		p.NotByHand = c.Group != "" // a group's code: the group relation only (core section 7.7)
+		// An ended key comes off the forgotten list; a blocked one stays
+		// blocked until the operator accepts it (Accept): a refusal leaves
+		// the block as it was (MSFP core section 7.4).
 		keyHash := sha256.Sum256(req.v.Key)
-		if err := tx.Unforget(keyHash[:]); err != nil {
+		if f, err := tx.Forgotten(keyHash[:]); err != nil {
 			return err
+		} else if f == nil || !f.Blocked {
+			if err := tx.Unforget(keyHash[:]); err != nil {
+				return err
+			}
 		}
 		return tx.PutPeer(p)
 	})

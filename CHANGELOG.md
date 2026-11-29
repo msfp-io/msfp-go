@@ -1,5 +1,74 @@
 # Changelog
 
+## Unreleased
+
+### Security
+- Groups: caps on what a copy keeps (MSFP groups section 3.2): at most
+  100 events of one member dated in one UTC day, 10 of them `profile`,
+  10,000 of one member in all, 100 not ready per member and 1,000 per
+  group, 100,000 per group. New events are taken by member and seq, after
+  those kept; one left out comes again with a later sync (and a sync
+  that left events out for now calls again). Before, one member could
+  grow every copy without bound.
+- Groups: the state each group's events give is kept, keyed by the set of
+  events, and computed again only when they change; whether a key is a
+  member's (who is heard on `group-pair`) is a lookup in the members'
+  keys. Before, every call replayed the list (every signature verified
+  again), and a stranger's signed `group-pair` replayed every group.
+- Groups: mail is capped per sender, at twice the group's members, and
+  past 1,000 the mail dropped is the soonest to expire of the sender that
+  has the most (MSFP groups section 5); its `expires` is read as at most
+  30 days after it arrived. Before, one member could push everyone's mail
+  out, newcomers' requests included. Mail whose sender or recipient is no
+  longer a member is dropped; a mail to this server it handled is
+  remembered until it expires and not kept again, so a request handled
+  doesn't come back to the panel (nor to automatic acceptance) once
+  pushed out; `group-pair` answers only a request or answer not expired
+  (MSFP groups section 8.3); what was sent, used and handled is forgotten
+  once expired.
+- Groups: dates follow seqs (MSFP groups section 3.5): an event dated
+  before its member's event of the seq before doesn't count, and this
+  server dates its own events no earlier than its last, whatever its
+  clock says. Before, an admin could date `joined` events on past days
+  and get past the daily invitation cap.
+- Groups: a `joined` doesn't count when its `newMember` is a banned or a
+  current member's key under any of its keys (its member ID, or a key a
+  counted `rotated` moved it to, MSFP groups section 3.3); `group-join`
+  refuses (`409`) a peer banned under any key of its history. Before, a
+  banned member that rotated got back in by its new key, and a member
+  could be named twice.
+- Groups: a group code stops working when its maker loses the right to
+  invite (MSFP groups section 2): `pair` checks it, as `group-join` did.
+- Redeeming a code no longer lifts a block before the operator decides:
+  the block stays while the server waits, a refusal leaves it, and only
+  `Accept` lifts it (MSFP core section 7.4).
+- Groups: a request from a member this server holds in a pairing not
+  settled (waiting for an operator, or suspended) is dropped, and
+  `group-pair` never adds the group to such a pairing (MSFP groups
+  section 4.1). Before, the pairing gained the group as a relation.
+
+### Fixed
+- Groups: an `unbanned` lifts its ban's cut too (MSFP groups section
+  3.5): a member unbanned and invited again counts its later events.
+  Before, its events after the ban's `lastSeq` never counted, so it had no
+  profile and could never link. The group vectors carry the case, and an
+  event dated before its predecessor.
+- Groups: a ban or a dissolution received is passed on before the group
+  is dropped here (MSFP groups section 6): the members it goes to are
+  taken first.
+- Groups: `group-sync`'s answer is sorted by member, then seq, before its
+  cap of 500 (MSFP groups section 8.1).
+- Groups: `group-pair`'s callers that aren't peers have a nonce memory of
+  their own, apart from servers using a code (MSFP groups section 8).
+
+### API
+- `wire.Verifier.OwnMemory`: requests it names (group-pair's) from keys
+  that aren't a known server's go in a nonce memory of their own.
+- `wire.GroupState.LastDate` and `MemberByKey`.
+- `GroupRecord.Spent` and `Handled` (`MailMark`): used and handled mail,
+  until it expires; `GroupRecord.Used`, from earlier versions, is read
+  once and moved to `Spent`.
+
 ## v0.11.2 (2026-11-29): groups: events and answers only from their own member
 
 ### Security

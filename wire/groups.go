@@ -188,6 +188,8 @@ type GroupState struct {
 	OwnerSeq  int64
 
 	seq        map[string]int64 // member -> last kept seq
+	dates      map[string]int64 // member -> the date of its event at that seq
+	banCut     map[string]int64 // the bans' cuts this replay started with
 	adminLog   []adminChange
 	removedAt  map[string]int64     // admin -> the last seq that counts
 	bannedAt   map[string]int64     // banned -> the last seq that counts
@@ -212,13 +214,50 @@ type keyFrom struct {
 // NewGroupState is an empty copy, before its founded event.
 func NewGroupState() *GroupState {
 	return &GroupState{Members: map[string]*GroupMember{}, Banned: map[string]string{}, Reasons: map[string]string{}, WasBanned: map[string]GroupMember{},
-		Settings: DefaultGroupSettings, seq: map[string]int64{},
+		Settings: DefaultGroupSettings, seq: map[string]int64{}, dates: map[string]int64{}, banCut: map[string]int64{},
 		removedAt: map[string]int64{}, bannedAt: map[string]int64{}, revoked: map[string]keyFrom{},
 		keys: map[string][]keyFrom{}, capRank: map[string]int{}, everMember: map[string]bool{}, highest: map[string]int64{}}
 }
 
 // Seq is a member's last kept seq.
 func (s *GroupState) Seq(member string) int64 { return s.seq[member] }
+
+// LastDate is the date of a member's event at its last kept seq: its next
+// event is dated no earlier (groups section 3.5, dates follow seqs).
+func (s *GroupState) LastDate(member string) int64 { return s.dates[member] }
+
+// MemberByKey is the member ID a key is one of the keys of (its member ID,
+// its current key, or a key a counted rotated moved it to), among the
+// members, the banned and the excluded; "" for none (groups section 3.3).
+func (s *GroupState) MemberByKey(key string) string {
+	if key == "" {
+		return ""
+	}
+	known := func(id string) bool {
+		_, member := s.Members[id]
+		_, banned := s.Banned[id]
+		return member || banned || slices.Contains(s.Excluded, id)
+	}
+	if known(key) {
+		return key
+	}
+	for id, m := range s.Members {
+		if m.Key == key {
+			return id
+		}
+	}
+	for id, m := range s.WasBanned {
+		if m.Key == key {
+			return id
+		}
+	}
+	for id, ks := range s.keys {
+		if known(id) && slices.ContainsFunc(ks, func(f keyFrom) bool { return f.key == key }) {
+			return id
+		}
+	}
+	return ""
+}
 
 // Highest is a member's highest seq kept, counted or not: the member signs
 // its next event with the one after it, never twice the same.
@@ -417,9 +456,14 @@ func replay(events []*kept, c cuts, capRank map[string]int) (*GroupState, map[st
 	s := NewGroupState()
 	s.capRank = capRank
 	maps.Copy(s.bannedAt, c.banned)
+	maps.Copy(s.banCut, c.banned)
 	maps.Copy(s.removedAt, c.removed)
 	maps.Copy(s.revoked, c.revoked)
 	next := cuts{banned: map[string]int64{}, removed: map[string]int64{}, revoked: map[string]keyFrom{}}
+	// The counted bans' cuts, and the bans a counted unbanned lifts, which
+	// make none (section 3.5, item 3).
+	bans := map[string]keyFrom{}
+	lifted := map[string]bool{}
 	bySeq := map[string][]*kept{}
 	for _, k := range events {
 		k.done = false
@@ -443,9 +487,9 @@ func replay(events []*kept, c cuts, capRank map[string]int) (*GroupState, map[st
 			if v == Counted {
 				switch ev := k.ev; ev.Type {
 				case EventBanned:
-					if old, ok := next.banned[ev.Target]; !ok || *ev.LastSeq < old {
-						next.banned[ev.Target] = *ev.LastSeq
-					}
+					bans[k.id] = keyFrom{seq: *ev.LastSeq, key: ev.Target}
+				case EventUnbanned:
+					lifted[ev.Ban] = true
 				case EventAdmin:
 					if !*ev.On && ev.LastSeq != nil {
 						if old, ok := next.removed[ev.Target]; !ok || *ev.LastSeq < old {
@@ -464,6 +508,14 @@ func replay(events []*kept, c cuts, capRank map[string]int) (*GroupState, map[st
 			}
 			// No ready event can count: the lowest ready one is refused.
 			final = true
+		}
+	}
+	for id, b := range bans {
+		if lifted[id] {
+			continue
+		}
+		if old, ok := next.banned[b.key]; !ok || b.seq < old {
+			next.banned[b.key] = b.seq
 		}
 	}
 	for _, k := range events {
@@ -652,6 +704,11 @@ func (s *GroupState) step(k *kept, bySeq map[string][]*kept, final bool) (Verdic
 	if (ev.Type == EventBanned || (ev.Type == EventAdmin && ev.On != nil && !*ev.On)) && ev.LastSeq != nil && s.seq[ev.Target] < *ev.LastSeq {
 		return Pending, ""
 	}
+	// Dates follow seqs (section 3.5): an event dated before its member's
+	// event at seq - 1 never counts.
+	if ev.Date < s.dates[ev.Member] {
+		return refuse("dated before its member's previous event")
+	}
 	admin := !owner && ev.AsOf > 0 && ev.AsOf <= s.OwnerSeq && s.adminAsOf(ev.Member, ev.AsOf)
 	if err := s.applyType(ev, id, owner, admin); err != nil {
 		return fail(err.Error())
@@ -675,6 +732,7 @@ func isAdminEvent(t string) bool { return t == EventJoined || t == EventBanned }
 
 func (s *GroupState) keep(ev Event, _ []byte, _ string) {
 	s.seq[ev.Member] = ev.Seq
+	s.dates[ev.Member] = ev.Date
 }
 
 func (s *GroupState) remove(member string) {
@@ -715,10 +773,16 @@ func (s *GroupState) applyType(ev Event, id string, owner, admin bool) error {
 		if k, ok := Decode64(ev.NewMember, 32); !ok || !ValidKey(k) {
 			return errors.New("newMember isn't a key")
 		}
-		if _, banned := s.Banned[ev.NewMember]; banned || slices.Contains(s.Excluded, ev.NewMember) {
+		// Under any of its keys (section 3.3): a banned member that rotated
+		// isn't let back in by its new key, nor a member named twice.
+		who := s.MemberByKey(ev.NewMember)
+		if who == "" {
+			who = ev.NewMember
+		}
+		if _, banned := s.Banned[who]; banned || slices.Contains(s.Excluded, who) {
 			return errors.New("the newcomer is banned, or excluded")
 		}
-		if member(ev.NewMember) {
+		if member(who) {
 			return errors.New("the newcomer is a member already")
 		}
 		// The inviter's joined events of a UTC day beyond the cap, by
@@ -804,6 +868,13 @@ func (s *GroupState) applyType(ev Event, id string, owner, admin bool) error {
 				delete(s.Banned, m)
 				delete(s.Reasons, m)
 				delete(s.WasBanned, m)
+				// Its cut is lifted too (section 3.5): the member's later
+				// events count once a joined names it again.
+				if v, ok := s.banCut[m]; ok {
+					s.bannedAt[m] = v
+				} else {
+					delete(s.bannedAt, m)
+				}
 				return nil
 			}
 		}

@@ -388,7 +388,13 @@ func (e *Engine) replaceKey(ctx context.Context, stolen wire.Key) error {
 func forgetPeer(tx Tx, p *PeerRecord, now time.Time, byReplacement, blocked bool) error {
 	for _, k := range historyKeys(p) {
 		hash := sha256Of(k)
-		if err := tx.Forget(ForgottenKey{KeyHash: hash, At: now, Revoked: byReplacement, Blocked: blocked}); err != nil {
+		// A key blocked before stays blocked: refusing a server that used
+		// a code doesn't lift its block (MSFP core section 7.4).
+		was, err := tx.Forgotten(hash)
+		if err != nil {
+			return err
+		}
+		if err := tx.Forget(ForgottenKey{KeyHash: hash, At: now, Revoked: byReplacement, Blocked: blocked || was != nil && was.Blocked}); err != nil {
 			return err
 		}
 	}

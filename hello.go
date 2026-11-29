@@ -241,6 +241,11 @@ func (e *Engine) Accept(ctx context.Context, id string) (PeerView, error) {
 		}
 		q.State, q.WasPaired, q.Paired = Paired, true, e.now().Truncate(time.Second)
 		p = *q
+		// The operator's yes lifts a block its code's use left in place
+		// (MSFP core section 7.4).
+		if err := tx.Unforget(sha256Of(q.Key)); err != nil {
+			return err
+		}
 		return tx.PutPeer(*q)
 	})
 	if err != nil {

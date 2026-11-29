@@ -131,9 +131,9 @@ func groupsTx(tx Tx) (GroupsTx, error) {
 }
 
 // stateOf is the state a group's kept events give (groups section 3.5),
-// whatever order they came in.
+// whatever order they came in: computed once while they are the same.
 func (e *Engine) stateOf(g *GroupRecord) *wire.GroupState {
-	s, _ := wire.ComputeGroup(g.ID, envelopes(g.Events, g.Held))
+	s, _ := e.compute(g.ID, envelopes(g.Events, g.Held))
 	return s
 }
 
@@ -322,8 +322,9 @@ func (e *Engine) sign(g *GroupRecord, s *wire.GroupState, ev wire.Event) (Stored
 	if ev.Type == wire.EventFounded {
 		ev.Group = ""
 	}
-	// Never a seq it signed already, counted or not.
-	ev.Seq, ev.Date = s.Highest(g.Me)+1, e.now().Unix()
+	// Never a seq it signed already, counted or not; never dated before
+	// its previous event, whatever the clock says (section 3.5).
+	ev.Seq, ev.Date = s.Highest(g.Me)+1, max(e.now().Unix(), s.LastDate(g.Me))
 	if s.Owner == g.Me && ev.Type != wire.EventProfile && ev.Type != wire.EventLeft && ev.Type != wire.EventRotated && ev.Type != wire.EventRevoked {
 		ev.OwnerSeq = s.OwnerSeq + 1
 	} else if ev.Type == wire.EventJoined || ev.Type == wire.EventBanned {
@@ -338,7 +339,7 @@ func (e *Engine) sign(g *GroupRecord, s *wire.GroupState, ev wire.Event) (Stored
 	if ev.Type == wire.EventFounded {
 		group = id
 	}
-	next, results := wire.ComputeGroup(group, append(envelopes(g.Events, g.Held), env))
+	next, results := e.compute(group, append(envelopes(g.Events, g.Held), env))
 	if r := results[id]; r.Verdict != wire.Counted {
 		return StoredEvent{}, ErrNoRight.with(errors.New(r.Reason))
 	}
@@ -516,6 +517,21 @@ func (e *Engine) groupForCode(ctx context.Context, id string) ([]byte, string, e
 		return nil
 	})
 	return gid, name, err
+}
+
+// mayInvite says whether this server holds the right to invite to a group
+// now, on its copy (groups sections 2 and 3.5).
+func (e *Engine) mayInvite(tx Tx, id string) (bool, error) {
+	gt, err := groupsTx(tx)
+	if err != nil {
+		return false, nil
+	}
+	g, err := gt.Group(id)
+	if err != nil || g == nil {
+		return false, err
+	}
+	s := e.stateOf(g)
+	return s.Members[g.Me] != nil && !s.Dissolved && s.IsAdmin(g.Me), nil
 }
 
 // SetGroupAnswer chooses how this server answers requests in a group:
@@ -854,6 +870,7 @@ func (e *Engine) dropGroup(ctx context.Context, id string, keep bool, why, reaso
 	if err != nil {
 		return err
 	}
+	e.forgetState(id)
 	if left != nil {
 		e.notify(*left)
 	}
@@ -1083,6 +1100,7 @@ func (e *Engine) sendMail(ctx context.Context, id, to, kind, answers string) err
 		env = StoredMail{ID: mid, Mail: sealed.Mail, Signature: sealed.Signature, Expires: expires.Unix()}
 		g.Mail = append(g.Mail, env)
 		g.Sent = append(g.Sent, SentMail{ID: mid, To: to, Kind: kind, Expires: expires})
+		tidyMail(g, s, e.now())
 		return gt.PutGroup(*g)
 	})
 	if err != nil {
@@ -1095,15 +1113,17 @@ func (e *Engine) sendMail(ctx context.Context, id, to, kind, answers string) err
 // ---- receiving events and mail ----------------------------------------------------
 
 // receive keeps what a member passed on: events (in any order: those
-// that wait for earlier ones are held) and mail. It gives what was new,
-// to pass on to the others.
-func (e *Engine) receive(ctx context.Context, id string, events []wire.Envelope, mail []wire.Envelope, from string) error {
+// that wait for earlier ones are held) and mail, within the caps of
+// groups sections 3.2 and 5, and passes what was new on to the others. It
+// gives how many events the caps left out.
+func (e *Engine) receive(ctx context.Context, id string, events []wire.Envelope, mail []wire.Envelope, from string) (int, error) {
 	var newEvents []StoredEvent
 	var newMail []StoredMail
 	var effects []func()
 	var told []Event
+	dropped := 0
 	err := e.cfg.Store.Update(ctx, func(tx Tx) error {
-		newEvents, newMail, effects, told = nil, nil, nil, nil
+		newEvents, newMail, effects, told, dropped = nil, nil, nil, nil, 0
 		var types []string
 		gt, err := groupsTx(tx)
 		if err != nil {
@@ -1117,54 +1137,103 @@ func (e *Engine) receive(ctx context.Context, id string, events []wire.Envelope,
 		now := e.now()
 		// Every event that passes section 3.2's checks is kept and passed
 		// on, counted or not: the state is what they all give, whatever
-		// order they came in (groups section 3.5).
-		all := append(slices.Clone(g.Events), g.Held...)
+		// order they came in (groups section 3.5). The caps of section 3.2
+		// count those kept first, then the new ones by member and seq.
+		kept := append(slices.Clone(g.Events), g.Held...)
 		known := map[string]bool{}
-		for _, ev := range all {
+		for _, ev := range kept {
 			known[storedID(ev)] = true
 		}
-		var added []StoredEvent
+		type candidate struct {
+			ev   StoredEvent
+			head eventHead
+		}
+		var fresh []candidate
 		for _, env := range events {
-			if _, eid, err := wire.CheckEvent(env, id, now); err == nil && !known[eid] {
+			if ev, eid, err := wire.CheckEvent(env, id, now); err == nil && !known[eid] {
 				known[eid] = true
-				added = append(added, StoredEvent{Event: env.Payload, Signature: env.Signature, Received: now})
+				fresh = append(fresh, candidate{StoredEvent{Event: env.Payload, Signature: env.Signature, Received: now},
+					eventHead{ev.Member, ev.Type, ev.Seq, ev.Date}})
 			}
 		}
-		all = append(all, added...)
-		s, results := wire.ComputeGroup(id, envelopes(all))
-		g.Events, g.Held = nil, nil
-		for _, ev := range all {
-			switch r := results[storedID(ev)]; {
-			case r.Verdict == wire.Forged:
-				// Not its member's: dropped.
-			case r.Verdict == wire.Pending && now.Sub(ev.Received) >= wire.HeldFor:
-				// Waited too long for what it needs: dropped.
-			default:
-				g.Events = append(g.Events, ev)
-			}
+		slices.SortStableFunc(fresh, func(a, b candidate) int { return byMemberSeq(a.head, b.head) })
+		// The caps count events of their member's: forged ones, which the
+		// state sets aside, count for nobody.
+		all := slices.Clone(kept)
+		for _, c := range fresh {
+			all = append(all, c.ev)
 		}
-		for _, ev := range added {
-			r := results[storedID(ev)]
-			if r.Verdict == wire.Forged {
+		s, results := e.compute(id, envelopes(all))
+		counts := newEventCounts(kept)
+		var added []StoredEvent
+		for _, c := range fresh {
+			if results[storedID(c.ev)].Verdict == wire.Forged {
 				continue
 			}
+			if !counts.room(c.head) {
+				dropped++
+				continue
+			}
+			counts.add(c.head)
+			added = append(added, c.ev)
+		}
+		if dropped > 0 {
+			s, results = e.compute(id, envelopes(kept, added))
+		}
+		// Events not ready: at most so many per member and per group, those
+		// kept before first (section 3.2).
+		isNew := map[string]bool{}
+		for _, ev := range added {
+			isNew[storedID(ev)] = true
+		}
+		pending, pendingOf := 0, map[string]int{}
+		g.Events, g.Held = nil, nil
+		for _, ev := range append(kept, added...) {
+			eid := storedID(ev)
+			r := results[eid]
+			switch {
+			case r.Verdict == wire.Forged:
+				// Not its member's: dropped.
+				isNew[eid] = false
+				continue
+			case r.Verdict == wire.Pending && now.Sub(ev.Received) >= wire.HeldFor:
+				// Waited too long for what it needs: dropped.
+				continue
+			case r.Verdict == wire.Pending:
+				if isNew[eid] && (pending >= maxGroupPending || pendingOf[r.Event.Member] >= maxMemberPending) {
+					// A later sync brings it again.
+					isNew[eid] = false
+					dropped++
+					continue
+				}
+				pending++
+				pendingOf[r.Event.Member]++
+			}
+			g.Events = append(g.Events, ev)
+		}
+		for _, ev := range added {
+			eid := storedID(ev)
+			if !isNew[eid] {
+				continue
+			}
+			r := results[eid]
 			newEvents = append(newEvents, ev)
 			if r.Verdict == wire.Counted && !slices.Contains(types, r.Event.Type) {
 				types = append(types, r.Event.Type)
 			}
 		}
+		senders := mailSenders(g.Mail)
 		for _, env := range mail {
-			m, ok := e.keepMail(g, s, env)
+			m, ok := e.keepMail(g, s, env, senders)
 			if !ok {
 				continue
 			}
 			newMail = append(newMail, m)
 		}
-		g.Mail = slices.DeleteFunc(g.Mail, func(m StoredMail) bool { return m.Expires < now.Unix() })
-		if len(g.Mail) > maxKeptMail {
-			slices.SortFunc(g.Mail, func(a, b StoredMail) int { return int(b.Expires - a.Expires) })
-			g.Mail = g.Mail[:maxKeptMail]
-		}
+		tidyMail(g, s, now)
+		newMail = slices.DeleteFunc(newMail, func(m StoredMail) bool {
+			return !slices.ContainsFunc(g.Mail, func(k StoredMail) bool { return k.ID == m.ID })
+		})
 		if err := gt.PutGroup(*g); err != nil {
 			return err
 		}
@@ -1182,27 +1251,34 @@ func (e *Engine) receive(ctx context.Context, id string, events []wire.Envelope,
 		}
 		for _, m := range newMail {
 			if mm, err := e.mailTo(g, s, m); err == nil && mm != nil {
+				// Handled once (section 5): if it comes back, it isn't
+				// kept again.
 				mm := *mm
+				g.Handled = append(g.Handled, MailMark{ID: mm.ID, Expires: m.Expires})
 				effects = append(effects, func() { e.background(func(ctx context.Context) { e.gotMail(ctx, id, mm) }) })
 			}
 		}
-		return nil
+		return gt.PutGroup(*g)
 	})
 	if err != nil {
-		return err
+		return 0, err
 	}
 	e.notify(told...)
-	for _, f := range effects {
-		f()
-	}
+	// Passed on before anything else is done with it (section 6): who to,
+	// before a ban or a dissolution drops the group here.
 	if len(newEvents) > 0 || len(newMail) > 0 {
 		e.pushSoon(id, newEvents, newMail, from)
 	}
-	return nil
+	for _, f := range effects {
+		f()
+	}
+	return dropped, nil
 }
 
-// keepMail checks a mail and keeps it when it is new.
-func (e *Engine) keepMail(g *GroupRecord, s *wire.GroupState, env wire.Envelope) (StoredMail, bool) {
+// keepMail checks a mail and keeps it when it is new, not handled before,
+// and its sender has room (groups section 5); senders counts the mail
+// kept per sender.
+func (e *Engine) keepMail(g *GroupRecord, s *wire.GroupState, env wire.Envelope, senders map[string]int) (StoredMail, bool) {
 	b, ok := wire.Decode64(env.Mail, -1)
 	if !ok {
 		return StoredMail{}, false
@@ -1220,17 +1296,23 @@ func (e *Engine) keepMail(g *GroupRecord, s *wire.GroupState, env wire.Envelope)
 		e.log.Debug("msfp: a mail from a non-member or out of date", "from", head.From, "member", from != nil)
 		return StoredMail{}, false
 	}
-	if slices.ContainsFunc(g.Mail, func(m StoredMail) bool { return m.ID == head.ID }) {
+	if slices.ContainsFunc(g.Mail, func(m StoredMail) bool { return m.ID == head.ID }) || hasMark(g.Handled, head.ID) {
+		return StoredMail{}, false
+	}
+	if senders[head.From] >= maxMailFrom(s) {
+		e.log.Debug("msfp: a mail refused: its sender has its share kept", "from", head.From)
 		return StoredMail{}, false
 	}
 	key, _ := wire.Decode64(from.Key, 32)
 	m, err := wire.ReadMail(env, key)
-	if err != nil || m.Group != g.ID || s.Members[m.To] == nil {
+	if err != nil || m.Group != g.ID || m.From != head.From || s.Members[m.To] == nil {
 		e.log.Debug("msfp: a mail refused", "error", err)
 		return StoredMail{}, false
 	}
-	sm := StoredMail{ID: m.ID, Mail: env.Mail, Signature: env.Signature, Expires: m.Expires}
+	// Carried 30 days at most from now, whatever it says (section 5).
+	sm := StoredMail{ID: m.ID, Mail: env.Mail, Signature: env.Signature, Expires: min(m.Expires, e.now().Add(wire.MailLifetime).Unix())}
 	g.Mail = append(g.Mail, sm)
+	senders[m.From]++
 	return sm, true
 }
 
@@ -1309,8 +1391,10 @@ func (e *Engine) gotMail(ctx context.Context, id string, m wire.Mail) {
 			return nil
 		}
 		if p, err := tx.PeerByKey(key); err != nil || p != nil {
-			if p != nil && !slices.Contains(p.Groups, id) {
-				// Already linked: the group is one more source.
+			// Already linked (paired, not suspended): the group is one more
+			// source. In any other state, dropped: it may come again once
+			// that is settled (section 4.1).
+			if p != nil && p.State == Paired && p.Suspended.IsZero() && !slices.Contains(p.Groups, id) {
 				p.Groups = append(p.Groups, id)
 				if err := tx.PutPeer(*p); err != nil {
 					return err
@@ -1696,7 +1780,8 @@ func (e *Engine) syncWith(ctx context.Context, id string, p *PeerRecord) error {
 		if r.status != http.StatusOK {
 			return ErrUnreachable.with(errors.New(r.problem))
 		}
-		if err := e.receive(ctx, id, ans.Events, ans.Mail, p.ID); err != nil {
+		dropped, err := e.receive(ctx, id, ans.Events, ans.Mail, p.ID)
+		if err != nil {
 			return err
 		}
 		// What it lacks: pushed back.
@@ -1723,7 +1808,9 @@ func (e *Engine) syncWith(ctx context.Context, id string, p *PeerRecord) error {
 			_, _ = e.call(ctx, p, callGroupPush, push, &none, true)
 		}
 		_ = e.updateGroup(ctx, id, func(g *GroupRecord) { g.Synced = e.now() })
-		if !ans.More {
+		// Events the caps left out for now (not ready yet) come with the
+		// next call, once what they wait for is kept (section 3.2).
+		if !ans.More && (dropped == 0 || len(ans.Events) == dropped) {
 			return nil
 		}
 	}
@@ -1809,20 +1896,25 @@ func (e *Engine) groupSync(req *request) response {
 		return refuse(probNotFound)
 	}
 	ans := groupSyncAnswer{Events: []wire.Envelope{}, Mail: []wire.Envelope{}, Have: e.stateOf(g).Have()}
+	// What the caller lacks, by member then seq, before the cap (section
+	// 8.1): the cap never leaves a gap in a member's events.
+	type lacking struct {
+		ev   StoredEvent
+		head eventHead
+	}
+	var lacks []lacking
 	for _, ev := range g.Events {
-		var head struct {
-			Member string `json:"member"`
-			Seq    int64  `json:"seq"`
+		if h := headOf(ev); h.seq > body.Have[h.member] {
+			lacks = append(lacks, lacking{ev, h})
 		}
-		b, _ := wire.Decode64(ev.Event, -1)
-		_ = wire.DecodeEntry(b, &head)
-		if head.Seq > body.Have[head.Member] {
-			if len(ans.Events) == maxSyncEvents {
-				ans.More = true
-				break
-			}
-			ans.Events = append(ans.Events, wire.Envelope{Payload: ev.Event, Signature: ev.Signature})
+	}
+	slices.SortStableFunc(lacks, func(a, b lacking) int { return byMemberSeq(a.head, b.head) })
+	for _, l := range lacks {
+		if len(ans.Events) == maxSyncEvents {
+			ans.More = true
+			break
 		}
+		ans.Events = append(ans.Events, wire.Envelope{Payload: l.ev.Event, Signature: l.ev.Signature})
 	}
 	for _, m := range g.Mail {
 		if !slices.Contains(body.Mail, m.ID) && m.Expires > e.now().Unix() {
@@ -1841,7 +1933,7 @@ func (e *Engine) groupPush(req *request) response {
 	if !ok || !e.on(req.peer, wire.PartGroups) {
 		return refuse(probNotFound)
 	}
-	if err := e.receive(req.r.Context(), body.Group, body.Events, body.Mail, req.peer.ID); err != nil {
+	if _, err := e.receive(req.r.Context(), body.Group, body.Events, body.Mail, req.peer.ID); err != nil {
 		return refuse(probInternal)
 	}
 	if g.Via == req.peer.ID {
@@ -1874,7 +1966,9 @@ func (e *Engine) groupPairServed(req *request) response {
 	}
 	_ = used
 	name := e.memberName(req.r.Context(), body.Group, member)
-	if _, err := e.linkThrough(req.r.Context(), body.Group, member, key, body.Address, name, commitment, inbound, nil); err != nil {
+	if _, err := e.linkThrough(req.r.Context(), body.Group, member, key, body.Address, name, commitment, inbound, nil); errors.Is(err, ErrNotPaired) {
+		return e.pairRefused(req)
+	} else if err != nil {
 		return refuse(probInternal)
 	}
 	t := !e.saysUncallable()
@@ -1896,7 +1990,8 @@ func (e *Engine) matchSent(ctx context.Context, id string, key []byte, mailID st
 		if err != nil || g == nil {
 			return cmpErr(err, ErrNotFound)
 		}
-		if slices.Contains(g.Used, mailID) {
+		now := e.now()
+		if slices.Contains(g.Used, mailID) || hasMark(g.Spent, mailID) {
 			return errUsed
 		}
 		s := e.stateOf(g)
@@ -1909,16 +2004,23 @@ func (e *Engine) matchSent(ctx context.Context, id string, key []byte, mailID st
 		if member == "" {
 			return ErrNotMember
 		}
+		// A link that exists only gains the group when it is paired and
+		// not suspended (section 4.1).
+		if p, err := tx.PeerByKey(key); err != nil || p != nil && (p.State != Paired || !p.Suspended.IsZero()) {
+			return cmpErr(err, ErrNotFound)
+		}
 		hash := sha256Sum(key)
 		if f, err := tx.Forgotten(hash); err != nil || f != nil && f.Blocked {
 			return cmpErr(err, ErrNotFound) // blocked: kept away from groups (core section 7.4)
 		}
-		i := slices.IndexFunc(g.Sent, func(x SentMail) bool { return x.ID == mailID && x.To == member })
+		// Sent to that member, and not expired (section 8.3).
+		i := slices.IndexFunc(g.Sent, func(x SentMail) bool { return x.ID == mailID && x.To == member && x.Expires.After(now) })
 		if i < 0 {
 			return ErrNotFound
 		}
+		g.Spent = append(g.Spent, MailMark{ID: mailID, Expires: g.Sent[i].Expires.Unix()})
 		g.Sent = slices.Delete(g.Sent, i, i+1)
-		g.Used = append(g.Used, mailID)
+		tidyMail(g, s, now)
 		return gt.PutGroup(*g)
 	})
 	return member, true, err
@@ -1932,6 +2034,11 @@ func (e *Engine) linkThrough(ctx context.Context, id, member string, key []byte,
 		p, err := tx.PeerByKey(key)
 		if err != nil {
 			return err
+		}
+		if p != nil && (p.State != Paired || !p.Suspended.IsZero()) {
+			// A pairing waiting for an operator, or suspended: it doesn't
+			// gain the group (section 4.1).
+			return ErrNotPaired
 		}
 		now := e.now().Truncate(time.Second)
 		if p == nil {
@@ -1987,6 +2094,9 @@ func (e *Engine) groupPair(ctx context.Context, id, member, mailID, address stri
 	})
 	if err != nil {
 		return err
+	}
+	if p, err := e.peerByKey(ctx, key); err != nil || p != nil && (p.State != Paired || !p.Suspended.IsZero()) {
+		return cmpErr(err, ErrNotPaired) // settled first (section 4.1)
 	}
 	t := !e.saysUncallable()
 	body := groupPairRequest{Group: id, Answers: mailID, Address: e.named(e.address()),
@@ -2149,26 +2259,10 @@ func (e *Engine) joined(ctx context.Context, id string) {
 }
 
 // groupMember says whether key is the current key of a member of one of
-// this server's groups, not banned (groups section 8: who is heard).
+// this server's groups, not banned (groups section 8: who is heard): a
+// lookup in the members' keys, never a replay.
 func (e *Engine) groupMember(r *http.Request, key []byte) bool {
-	k := wire.Encode64(key)
-	found := false
-	_ = e.cfg.Store.Read(r.Context(), func(tx Tx) error {
-		gt, err := groupsTx(tx)
-		if err != nil {
-			return nil
-		}
-		gs, err := gt.Groups()
-		for i := range gs {
-			for _, m := range e.stateOf(&gs[i]).Members {
-				if m.Key == k {
-					found = true
-				}
-			}
-		}
-		return err
-	})
-	return found
+	return e.memberKey(r.Context(), wire.Encode64(key))
 }
 
 // poolRoom says whether one of a link's pools has room now for a
@@ -2534,7 +2628,15 @@ func (e *Engine) groupJoin(req *request) response {
 		// group (section 2), if it can be called: it learns of the yes
 		// from this server's push.
 		in := memberOf(s, req.peer) && (slices.Contains(req.peer.Groups, g.ID) || req.peer.Inbound != InboundYes)
-		if in || s.Banned[member] != "" || slices.ContainsFunc(g.Joins, func(j GroupJoin) bool { return j.Peer == req.peer.ID }) {
+		// Banned under any of its keys (section 3.3): one that rotated since
+		// is still banned.
+		banned := s.Banned[member] != ""
+		for _, k := range historyKeys(req.peer) {
+			if id := s.MemberByKey(wire.Encode64(k)); id != "" && s.Banned[id] != "" {
+				banned = true
+			}
+		}
+		if in || banned || slices.ContainsFunc(g.Joins, func(j GroupJoin) bool { return j.Peer == req.peer.ID }) {
 			return ErrAlreadyMember
 		}
 		if c.Uses > 1 {

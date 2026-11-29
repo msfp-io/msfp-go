@@ -255,13 +255,15 @@ func TestGroupOwnerEventNotCountingTakesOwnerSeq(t *testing.T) {
 	on := true
 	var admin Envelope
 	var adminID string
-	for d := now; ; d++ {
+	d := now
+	for ; ; d++ {
 		admin, adminID, _ = SignEvent(a, Event{Group: g, Type: EventAdmin, Signer: am, Member: am, Seq: 3, Date: d, OwnerSeq: 3, Target: bm, On: &on})
 		if leftID < adminID {
 			break // B's left is replayed first
 		}
 	}
-	settings, settingsID, _ := SignEvent(a, Event{Group: g, Type: EventSettings, Signer: am, Member: am, Seq: 4, Date: now, OwnerSeq: 4, Name: "G", Settings: &GroupSettings{WaitDays: 1, CapPerDay: 5}})
+	// Dated no earlier than the admin event: dates follow seqs.
+	settings, settingsID, _ := SignEvent(a, Event{Group: g, Type: EventSettings, Signer: am, Member: am, Seq: 4, Date: d, OwnerSeq: 4, Name: "G", Settings: &GroupSettings{WaitDays: 1, CapPerDay: 5}})
 	s, results := ComputeGroup(g, []Envelope{founded, joined, left, admin, settings})
 	if results[adminID].Verdict == Counted {
 		t.Fatalf("the admin event counts: %+v", results[adminID])
@@ -311,5 +313,45 @@ func TestGroupEventOfAnotherMember(t *testing.T) {
 	}
 	if s.Heir != km {
 		t.Errorf("heir %q", s.Heir)
+	}
+}
+
+// A joined naming a key that is a banned member's, or a member's, under
+// any of its keys doesn't count (groups section 3.3): a banned member that
+// rotated isn't let back in by its new key, nor is a member named twice.
+func TestGroupJoinedUnderAnyKey(t *testing.T) {
+	for range 20 {
+		a, m, m2, c, c2 := NewKey(), NewKey(), NewKey(), NewKey(), NewKey()
+		am, mm, cm := Encode64(a.Public()), Encode64(m.Public()), Encode64(c.Public())
+		at := now.Unix()
+		founded, g, _ := SignEvent(a, Event{Type: EventFounded, Signer: am, Member: am, Seq: 1, Date: at, OwnerSeq: 1, Name: "F", Nonce: "AAAAAAAAAAAAAAAAAAAAAA"})
+		rotated := func(old, nu Key, member string) Envelope {
+			b := SignRotation(old, nu, nil, now).Body()
+			st, _ := json.Marshal(map[string]any{"oldKey": Encode64(old.Public()), "newKey": b.NewKey, "date": b.Date,
+				"oldSignature": b.OldSignature, "newSignature": b.NewSignature})
+			env, _, _ := SignEvent(nu, Event{Group: g, Type: EventRotated, Signer: Encode64(nu.Public()), Member: member, Seq: 1, Date: at, Statement: st})
+			return env
+		}
+		ev := func(seq int64, e Event) (Envelope, string) {
+			e.Group, e.Signer, e.Member, e.Seq, e.Date, e.OwnerSeq = g, am, am, seq, at, seq
+			env, id, _ := SignEvent(a, e)
+			return env, id
+		}
+		joinM, _ := ev(2, Event{Type: EventJoined, NewMember: mm, Name: "M"})
+		joinC, _ := ev(3, Event{Type: EventJoined, NewMember: cm, Name: "C"})
+		last := int64(1)
+		ban, _ := ev(4, Event{Type: EventBanned, Target: mm, LastSeq: &last})
+		again, againID := ev(5, Event{Type: EventJoined, NewMember: Encode64(m2.Public()), Name: "M, new key"})
+		twice, twiceID := ev(6, Event{Type: EventJoined, NewMember: Encode64(c2.Public()), Name: "C, new key"})
+		s, results := ComputeGroup(g, []Envelope{founded, joinM, joinC, rotated(m, m2, mm), rotated(c, c2, cm), ban, again, twice})
+		if r := results[againID]; r.Verdict == Counted {
+			t.Fatal("a banned member let back in by its rotated key")
+		}
+		if r := results[twiceID]; r.Verdict == Counted {
+			t.Fatal("a member named twice, by its rotated key")
+		}
+		if len(s.Members) != 2 || s.MemberByKey(Encode64(m2.Public())) != mm || s.MemberByKey(Encode64(c2.Public())) != cm {
+			t.Fatalf("members %d; M's new key is %q's, C's %q's", len(s.Members), s.MemberByKey(Encode64(m2.Public())), s.MemberByKey(Encode64(c2.Public())))
+		}
 	}
 }
