@@ -127,9 +127,26 @@ func TestPoolsOldestFirst(t *testing.T) {
 	if _, err := e.admitPools(p, wire.PurposePlay, false, "direct", nil); !errors.Is(err, ErrStreamLimitReached) {
 		t.Errorf("all full: %v", err)
 	}
-	// The link's own limits come before any pool.
-	q := &PeerRecord{Limits: Limits{Streams: 1}, Pools: got}
-	if s, err := e.admitPools(q, wire.PurposePlay, false, "direct", nil); err != nil || s.pool != q.ID {
-		t.Errorf("by hand first: %+v, %v", s, err)
+	// Groups of the same age keep the link's order.
+	tie := map[string]GroupRecord{
+		"b": {ID: "b", Since: t0, Pool: Limits{Streams: 1}},
+		"a": {ID: "a", Since: t0, Pool: Limits{Streams: 1}},
+	}
+	order = nil
+	for _, p := range linkPools([]string{"b", "a"}, tie) {
+		order = append(order, p.Group)
+	}
+	if want := []string{"b", "a"}; !slices.Equal(order, want) {
+		t.Errorf("same age: order %v, want %v", order, want)
+	}
+	// The link's own limits come before any pool: on an engine of its
+	// own, where both its limits and a group's pool have room, the first
+	// play takes its own limits, the next the pool.
+	f := countingEngine()
+	q := &PeerRecord{ID: "q", Limits: Limits{Streams: 1}, Pools: []GroupPool{{Group: "fresh", Limits: Limits{Streams: 1}}}}
+	for _, want := range []string{"q", "group:fresh"} {
+		if s, err := f.admitPools(q, wire.PurposePlay, false, "direct", nil); err != nil || s.pool != want {
+			t.Errorf("admitted in %+v (%v), want %s", s, err, want)
+		}
 	}
 }
