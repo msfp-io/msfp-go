@@ -178,7 +178,8 @@ type PeerRecord struct {
 	// keepPairings). IndividualRefused: our operator refused the peer's
 	// ask, privately. GroupOffers and Pools are what its
 	// groups give it, copied from them whenever they change: the host
-	// libraries each offers, and each group's pool; GroupLocal, the host
+	// libraries each offers, and each group's pool (oldest group first,
+	// GroupRecord.Since); GroupLocal, the host
 	// libraries whose local titles they share (those of the groups that
 	// share local titles, among the libraries each offers). JoiningGroup is the
 	// group a code of ours invited it to, until our operator accepts it.
@@ -247,6 +248,11 @@ type GroupRecord struct {
 	Spent    []MailMark     `json:"spent,omitempty"`
 	Handled  []MailMark     `json:"handled,omitempty"`
 	Synced   time.Time      `json:"synced,omitzero"`
+	// Since is when this server made or joined the group: its pool is
+	// tried before those of the groups it made or joined later (MSFP
+	// groups section 9). Zero for a group kept by a former version,
+	// taken as older than any other.
+	Since time.Time `json:"since,omitzero"`
 	// Joining is when this server called group-join to join through Via,
 	// a peer already (zero: it used pair). It gives up 30 days after.
 	Joining time.Time `json:"joining,omitzero"`

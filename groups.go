@@ -433,7 +433,7 @@ func (e *Engine) CreateGroup(ctx context.Context, name string, settings wire.Gro
 		return GroupView{}, err
 	}
 	me := wire.Encode64(e.current().Public())
-	g := GroupRecord{Me: me, Pool: *e.cfg.NewPairing}
+	g := GroupRecord{Me: me, Pool: *e.cfg.NewPairing, Since: e.now()}
 	if err := e.newMailKey(&g); err != nil {
 		return GroupView{}, err
 	}
@@ -655,8 +655,10 @@ func (e *Engine) endPlaybacksNotOffered(ctx context.Context) {
 }
 
 // SetGroupPool sets the pool this server lends a group: streams,
-// transcodes and a bitrate cap shared by its members. Error:
-// ErrInvalidLimits.
+// transcodes and a bitrate cap shared by its members. A playback counts
+// against the first pool with room: the link's own limits first, then
+// its groups' pools, oldest group first, in the order this server made
+// or joined them (MSFP groups section 9). Error: ErrInvalidLimits.
 func (e *Engine) SetGroupPool(ctx context.Context, id string, l Limits) error {
 	if l.Streams < 0 || l.Streams > 50 || l.Transcodes < 0 || l.Transcodes > l.Streams || l.BitrateKbps < 0 {
 		return ErrInvalidLimits
@@ -1526,7 +1528,6 @@ func (e *Engine) refreshLinksAt(tx Tx, mark int64) error {
 	}
 	for _, p := range peers {
 		var offers, local []string
-		var pools []GroupPool
 		for _, id := range p.Groups {
 			g, ok := byID[id]
 			if !ok {
@@ -1540,8 +1541,8 @@ func (e *Engine) refreshLinksAt(tx Tx, mark int64) error {
 					local = append(local, l)
 				}
 			}
-			pools = append(pools, GroupPool{Group: id, Limits: g.Pool})
 		}
+		pools := linkPools(p.Groups, byID)
 		slices.Sort(offers)
 		slices.Sort(local)
 		if slices.Equal(offers, p.GroupOffers) && slices.Equal(local, p.GroupLocal) && slices.Equal(pools, p.Pools) {
@@ -1601,6 +1602,26 @@ func pools(p *PeerRecord) []GroupPool {
 		out = append(out, GroupPool{Group: "", Limits: p.Limits})
 	}
 	return append(out, p.Pools...)
+}
+
+// linkPools are the pools a link's groups lend it, oldest group first:
+// in the order this server made or joined them (GroupRecord.Since), so
+// that a playback tries them so (MSFP groups section 9); groups of the
+// same age, or kept by a former version (no Since, the oldest), in the
+// link's order. A group this server no longer keeps lends none.
+func linkPools(groups []string, byID map[string]GroupRecord) []GroupPool {
+	var ids []string
+	for _, id := range groups {
+		if _, ok := byID[id]; ok {
+			ids = append(ids, id)
+		}
+	}
+	slices.SortStableFunc(ids, func(a, b string) int { return byID[a].Since.Compare(byID[b].Since) })
+	var out []GroupPool
+	for _, id := range ids {
+		out = append(out, GroupPool{Group: id, Limits: byID[id].Pool})
+	}
+	return out
 }
 
 // poolKey is the key a pool's playbacks are counted under.
@@ -2148,7 +2169,7 @@ func (e *Engine) joinVia(tx Tx, c wire.Code, peer string) error {
 		g.Via, g.Joining = peer, e.now()
 		return gt.PutGroup(*g)
 	}
-	g := GroupRecord{ID: id, Me: wire.Encode64(e.current().Public()), Via: peer, Pool: *e.cfg.NewPairing}
+	g := GroupRecord{ID: id, Me: wire.Encode64(e.current().Public()), Via: peer, Pool: *e.cfg.NewPairing, Since: e.now()}
 	if err := e.newMailKey(&g); err != nil {
 		return err
 	}
@@ -2276,7 +2297,8 @@ func (e *Engine) poolRoom(p *PeerRecord, purpose string, audio bool, old *playba
 }
 
 // admitPools admits a playback of purpose in the first of a link's pools
-// with room (groups section 9, playback section 5): each playback counts
+// with room (groups section 9, playback section 5), its own limits first,
+// then its groups' pools oldest group first (linkPools): each playback counts
 // against exactly one, and a day's counts are kept in the pool it
 // counted against.
 func (e *Engine) admitPools(p *PeerRecord, purpose string, audio bool, method string, old *playback) (*countSlot, error) {

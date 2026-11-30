@@ -18,6 +18,13 @@
   the request or a queue entry, is ignored whatever it holds (18). An
   answer's `audioTrack` that isn't a string still refuses the answer, one
   of another form is cleared (17, unchanged).
+- MSFP's decision 23 (msfp-spec 5dfd3f8): a link's group pools are tried
+  oldest group first, in the order this server made or joined them
+  (a group record's new `since`; groups kept by a former version count as
+  the oldest), after its own limits. Decisions 21 and 22 were already
+  followed (audio counted apart with `audioStreams`, `audioStreams` 0
+  refusing music; the most generous limits with 0 the largest for
+  `bitrateKbps`, `downloadKbps` and `downloadsPerDay`); tests for them.
 
 
 ## v0.12.0 (2026-11-29): hostile peers bounded, groups capped, playback ended at use
