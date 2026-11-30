@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -228,5 +229,58 @@ func TestFolderForgetsRemovedFiles(t *testing.T) {
 	}
 	if _, ok := f.probes.done[filepath.Join(dir, "Heat (1995) [tmdbid-949].mkv")]; ok || len(f.probes.done) != 1 {
 		t.Fatalf("probes after Heat left: %v", f.probes.done)
+	}
+}
+
+// Under a play's cap, the baseline is converted within it: ffmpeg's
+// rates from capRates, the video at most three quarters of the cap (E3
+// of the 2026-11-29 review: as msfp-dotnet's ShareFolder). With ffmpeg,
+// on a film it makes (testsrc, 4 s at 6 Mbit/s, AAC); skipped otherwise.
+func TestFolderCappedBaseline(t *testing.T) {
+	if v, a := capRates(0, true); v != 0 || a != 0 {
+		t.Errorf("no cap: %d %d", v, a)
+	}
+	if v, a := capRates(2000, true); v != 1500 || a != 128 {
+		t.Errorf("a cap of 2,000: %d %d", v, a)
+	}
+	if v, a := capRates(96, false); v != 0 || a != 96 {
+		t.Errorf("a track's cap of 96: %d %d", v, a)
+	}
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("no ffmpeg")
+	}
+	dir := t.TempDir()
+	rel := "Heat (1995) [tmdbid-949].mp4"
+	src := filepath.Join(dir, rel)
+	if out, err := exec.Command("ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=25:duration=4",
+		"-f", "lavfi", "-i", "sine=duration=4", "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "6M", "-c:a", "aac", src).CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg: %v %s", err, out)
+	}
+	f := &folder{dir: dir}
+	admitted := ""
+	req := msfp.StartRequest{Copy: rel, Purpose: wire.PurposePlay, Peer: msfp.PeerRef{ID: "peer", Libraries: []string{"folder"}},
+		AudioTrack: "a1", MaxBitrateKbps: 1000,
+		Served: msfp.Served{Method: wire.MethodTranscode, Segments: wire.SegmentsTS, Video: wire.BaselineVideo, Audio: wire.BaselineAudio, Transcodes: true},
+		Admit:  func(m string) (msfp.Slot, error) { admitted = m; return nil, nil }}
+	started, err := f.Start(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Stop(context.Background(), started.Handle, msfp.EndStopped)
+	if started.Method != wire.MethodTranscode || admitted != wire.MethodTranscode {
+		t.Errorf("started %+v, admitted %q", started, admitted)
+	}
+	segs, _ := filepath.Glob(filepath.Join(f.made[started.Handle], "*.ts"))
+	var size int64
+	for _, s := range segs {
+		st, _ := os.Stat(s)
+		size += st.Size()
+	}
+	// 4 s within 1,000 kbit/s, MPEG-TS's overhead and the encoder's
+	// leeway allowed: well under the source's 6,000.
+	kbps := size * 8 / 4000
+	t.Logf("%d segments at %d kbit/s", len(segs), kbps)
+	if len(segs) == 0 || kbps > 1500 {
+		t.Errorf("%d segments at %d kbit/s under a cap of 1,000", len(segs), kbps)
 	}
 }

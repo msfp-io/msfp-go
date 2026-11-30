@@ -28,7 +28,10 @@
 - `limits` in a `libraries` answer: a member that isn't an integer (null
   included) is ignored alone, the others kept; before, the whole object
   was ignored (msfp-spec 3ad95df). Vectors from msfp-spec 3ad95df.
-
+- The example share-folder keeps the baseline it converts within a
+  play's cap: the video at most three quarters of it (`-maxrate`), the
+  audio at most 128 kbit/s; before, it converted but ignored the cap's
+  value (as msfp-dotnet's ShareFolder).
 
 ## v0.12.0 (2026-11-29): hostile peers bounded, groups capped, playback ended at use
 
