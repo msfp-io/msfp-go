@@ -755,6 +755,49 @@ func TestMusicQueue(t *testing.T) {
 	}
 }
 
+// A queue entry whose versionId names none of the track's copies, well
+// formed but stale, out of form or empty, plays the track's first copy in
+// its place, never left out (MSFP Media music 5.2, as play's versionId:
+// MSFP Media playing 2.6). The engine's loop, not only wire.CheckQueue.
+func TestQueueEntryVersionNamingNoCopy(t *testing.T) {
+	ctx := context.Background()
+	h := newFakeHost()
+	h.libs = []msfp.Library{{ID: "music", Name: "Music"}}
+	key := func(n string) string { return "track/mb/0c000000-0000-4000-8000-00000000000" + n }
+	h.titles[key("3")] = musicTrack(key("3"), "c3")
+	for _, n := range []string{"5", "6", "7"} {
+		tr := musicTrack(key(n), "c"+n+"a")
+		second := tr.Copies[0]
+		second.ID, second.Etag = "c"+n+"b", "m-c"+n+"b"
+		tr.Copies = append(tr.Copies, second)
+		h.titles[key(n)] = tr
+	}
+	h.protocol, h.queue = "file", true
+	s := newSharing(t, h, msfp.Config{}, msfp.Config{})
+	body := `{"title":"` + key("3") + `","delivery":"file","queue":[` +
+		`{"title":"` + key("5") + `","versionId":"Zz9"},` +
+		`{"title":"` + key("6") + `","versionId":"../x"},` +
+		`{"title":"` + key("7") + `","versionId":""}]}`
+	var raw json.RawMessage
+	if code, err := s.b.eng.CallForTest(ctx, s.onB.ID, "play", json.RawMessage(body), &raw); code != 200 {
+		t.Fatalf("play: %d %v %s", code, err, raw)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.started) != 1 {
+		t.Fatalf("started %d", len(h.started))
+	}
+	got := h.started[0].Queue
+	if len(got) != 3 {
+		t.Fatalf("the queue kept %+v, want its 3 entries", got)
+	}
+	for n, want := range []string{"c5a", "c6a", "c7a"} {
+		if got[n].Place != n || got[n].Copy != want {
+			t.Errorf("place %d: %+v, want copy %s", n, got[n], want)
+		}
+	}
+}
+
 // previews on demand, under a ticket of their own that is no playback,
 // or under a playback's; lyrics with none (MSFP Media video 5.5 and
 // 5.6, MSFP Media music 6).
