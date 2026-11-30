@@ -276,11 +276,17 @@ func TestFolderCappedBaseline(t *testing.T) {
 		st, _ := os.Stat(s)
 		size += st.Size()
 	}
-	// 4 s within 1,000 kbit/s, MPEG-TS's overhead and the encoder's
-	// leeway allowed: well under the source's 6,000.
+	// 4 s within the cap of 1,000 kbit/s, 15% allowed for MPEG-TS's
+	// overhead and the encoder's leeway on so short a clip: the capped
+	// output measures about 1,030 to 1,060 (750 of video and 128 of audio
+	// asked, the rest the container's), so 1,150 leaves it a margin, while
+	// an output the cap never reached (about 2,760 here, the source being
+	// 6,000) fails by far, and so does one whose video took the whole cap
+	// (about 1,330).
+	const capKbps, tolerance = 1000, 0.15
 	kbps := size * 8 / 4000
 	t.Logf("%d segments at %d kbit/s", len(segs), kbps)
-	if len(segs) == 0 || kbps > 1500 {
-		t.Errorf("%d segments at %d kbit/s under a cap of 1,000", len(segs), kbps)
+	if limit := int64(capKbps * (1 + tolerance)); len(segs) == 0 || kbps > limit {
+		t.Errorf("%d segments at %d kbit/s under a cap of %d, at most %d allowed", len(segs), kbps, capKbps, limit)
 	}
 }
