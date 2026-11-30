@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- MSFP Media's owner's decisions 14 to 19 of 2026-11-29 (vectors from
+  msfp-media 1e50e99): a requested `versionId`, in `play` and in a music
+  queue entry, may be any string; one that names none of the copies,
+  malformed or not, plays the first copy, and only a non-string is
+  refused (14, 15; the viewer's side keeps a queue entry whose asked
+  `versionId` was out of form). A transcode that converts nothing (video
+  `copy` or no video, and audio `copy` or no audio track) takes no
+  transcode, a track's `audioCodec` `copy` among them (16). Video `copy`
+  of a copy whose overall rate is above step 6's cap (the request's,
+  `transcode.maxBitrateKbps`, the own cap and the pairing's
+  `bitrateKbps`; a `durationMs` of 0 above any cap) is refused, 409
+  `target-refused` (19). `transcode.burnSubtitle` on a music track, in
+  the request or a queue entry, is ignored whatever it holds (18). An
+  answer's `audioTrack` that isn't a string still refuses the answer, one
+  of another form is cleared (17, unchanged).
+
+
 ## v0.12.0 (2026-11-29): hostile peers bounded, groups capped, playback ended at use
 
 ### Security

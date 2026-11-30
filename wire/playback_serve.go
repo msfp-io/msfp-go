@@ -162,7 +162,8 @@ func InBaselineAudio(a CopyAudio) bool {
 // copy's (video/ with video, audio/ without), or to a segment format
 // that can't carry its streams; a transcode codec enc doesn't encode
 // (the video codec only for a copy with video), a copied stream no
-// segment format carries, burnSubtitle with video copy, a range other
+// segment format carries, burnSubtitle with video copy, video copy of a
+// play's copy above capKbps (or of DurationMs 0 under a cap), a range other
 // than sdr or keep, or one enc doesn't make; and a burnSubtitle the copy
 // doesn't have. Without delivery, the baseline: each stream already
 // within it left unchanged, the others converted to its codecs; above
@@ -232,6 +233,11 @@ func Serve(r PlayRequest, c Copy, audio string, capKbps int, enc Encoders) (Serv
 			return s, refusedTarget("a copied stream no segment format can carry")
 		case videoCopy && t.BurnSubtitle != "":
 			return s, refusedTarget("burnSubtitle with video copy")
+		// A copied picture can't be brought within the cap: video copy of
+		// a copy above it is refused, as a file or a remux is for
+		// bandwidth (playing 2.2 step 7, 2.7).
+		case videoCopy && overCap(r, c, capKbps):
+			return s, refusedTarget("video copy of a copy whose overall rate is above the cap")
 		case hasVideo && !videoCopy && t.Range != "" && t.Range != RangeSDR && t.Range != RangeKeep:
 			return s, refusedTarget("a range other than sdr or keep")
 		case hasVideo && !videoCopy && t.Range != "" && !enc.makes(t.Range):
@@ -278,7 +284,10 @@ func Serve(r PlayRequest, c Copy, audio string, capKbps int, enc Encoders) (Serv
 			}
 		}
 		s.Transcode, s.Video, s.Audio = &t, t.VideoCodec, t.AudioCodec
-		s.Transcodes = !(videoCopy && (audioCopy || !hasTrack))
+		// A transcode counts as one only when it converts a stream: video
+		// copy (or no video) and audio copy (or no audio track) convert
+		// nothing (playing 2.6).
+		s.Transcodes = !((videoCopy || !hasVideo) && (audioCopy || !hasTrack))
 	case "":
 		// Above the cap, the video (the audio, for a copy with no video)
 		// is converted even when within the baseline (playing 2.7).

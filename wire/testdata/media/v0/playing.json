@@ -4417,6 +4417,58 @@
       "reason": "burnSubtitle with video copy"
     },
     {
+      "name": "videoCodec copy at a cap equal to the copy's overall rate: served",
+      "call": "play",
+      "text": "{\"title\":\"movie/tmdb/949\",\"delivery\":\"transcode\",\"transcode\":{\"videoCodec\":\"copy\"},\"maxBitrateKbps\":8000}",
+      "valid": true,
+      "status": 200,
+      "output": "{\"title\":\"movie/tmdb/949\",\"purpose\":\"play\",\"delivery\":\"transcode\",\"transcode\":{\"videoCodec\":\"copy\",\"audioCodec\":\"aac\",\"audioChannels\":2},\"versionId\":\"Hd8kQ2mZ\",\"audioTrack\":\"a1\",\"startPositionMs\":0,\"bitrateCapKbps\":8000,\"counts\":\"streams\",\"transcodes\":\"carrier and source\",\"progressSeconds\":60,\"idleSeconds\":120}"
+    },
+    {
+      "name": "videoCodec copy above the cap: 409 target-refused",
+      "call": "play",
+      "text": "{\"title\":\"movie/tmdb/949\",\"delivery\":\"transcode\",\"transcode\":{\"videoCodec\":\"copy\"},\"maxBitrateKbps\":7999}",
+      "valid": false,
+      "status": 409,
+      "type": "target-refused",
+      "reason": "video copy of a copy whose overall rate is above the cap"
+    },
+    {
+      "name": "videoCodec copy above transcode.maxBitrateKbps: 409 target-refused",
+      "call": "play",
+      "text": "{\"title\":\"movie/tmdb/949\",\"delivery\":\"transcode\",\"transcode\":{\"videoCodec\":\"copy\",\"audioCodec\":\"copy\",\"maxBitrateKbps\":4000}}",
+      "valid": false,
+      "status": 409,
+      "type": "target-refused",
+      "reason": "video copy of a copy whose overall rate is above the cap"
+    },
+    {
+      "name": "videoCodec copy above the carrier's bitrateKbps: 409 target-refused",
+      "call": "play",
+      "limits": {
+        "streams": 2,
+        "transcodes": 1,
+        "bitrateKbps": 5000,
+        "downloads": 1,
+        "downloadsPerDay": 10,
+        "downloadKbps": 20000
+      },
+      "text": "{\"title\":\"movie/tmdb/949\",\"delivery\":\"transcode\",\"transcode\":{\"videoCodec\":\"copy\"}}",
+      "valid": false,
+      "status": 409,
+      "type": "target-refused",
+      "reason": "video copy of a copy whose overall rate is above the cap"
+    },
+    {
+      "name": "videoCodec copy of a copy with durationMs 0 under a cap: its rate unknown, 409 target-refused",
+      "call": "play",
+      "text": "{\"title\":\"movie/tmdb/550\",\"versionId\":\"Dur0\",\"delivery\":\"transcode\",\"transcode\":{\"videoCodec\":\"copy\"},\"maxBitrateKbps\":100000}",
+      "valid": false,
+      "status": 409,
+      "type": "target-refused",
+      "reason": "video copy of a copy whose overall rate is above the cap"
+    },
+    {
       "name": "audioCodec copy of a PCM track no segment format carries: 409 target-refused",
       "call": "play",
       "text": "{\"title\":\"movie/tmdb/949\",\"delivery\":\"transcode\",\"transcode\":{\"audioCodec\":\"copy\"},\"versionId\":\"Uk4nR7vT\",\"audioTrack\":\"a3\"}",
@@ -4451,12 +4503,74 @@
       "reason": "transcode.videoCodec isn't a token (MSFP Media base section 3)"
     },
     {
-      "name": "a track, audioCodec copy: counts as a transcode (the rule frees only video copy)",
+      "name": "a track, audioCodec copy: nothing converted, no transcode taken",
       "call": "play",
+      "inUse": {
+        "streams": 0,
+        "transcodes": 1,
+        "downloads": 0,
+        "downloadsToday": 0,
+        "serverTranscodesFree": 0
+      },
       "text": "{\"title\":\"track/mb/0c000000-0000-4000-8000-000000000003\",\"delivery\":\"transcode\",\"transcode\":{\"audioCodec\":\"copy\"}}",
       "valid": true,
       "status": 200,
-      "output": "{\"title\":\"track/mb/0c000000-0000-4000-8000-000000000003\",\"purpose\":\"play\",\"delivery\":\"transcode\",\"transcode\":{\"audioCodec\":\"copy\"},\"versionId\":\"Vq3kM0aZ7pXc\",\"audioTrack\":\"a0\",\"startPositionMs\":0,\"counts\":\"streams\",\"transcodes\":\"carrier and source\",\"progressSeconds\":60,\"idleSeconds\":120}"
+      "output": "{\"title\":\"track/mb/0c000000-0000-4000-8000-000000000003\",\"purpose\":\"play\",\"delivery\":\"transcode\",\"transcode\":{\"audioCodec\":\"copy\"},\"versionId\":\"Vq3kM0aZ7pXc\",\"audioTrack\":\"a0\",\"startPositionMs\":0,\"counts\":\"streams\",\"progressSeconds\":60,\"idleSeconds\":120}"
+    },
+    {
+      "name": "a theme song, audioCodec copy: nothing converted, no transcode taken",
+      "call": "play",
+      "inUse": {
+        "streams": 0,
+        "transcodes": 1,
+        "downloads": 0,
+        "downloadsToday": 0,
+        "serverTranscodesFree": 0
+      },
+      "text": "{\"title\":\"movie/tmdb/348/x/Th1aQ2\",\"delivery\":\"transcode\",\"transcode\":{\"videoCodec\":\"hevc\",\"audioCodec\":\"copy\"}}",
+      "valid": true,
+      "status": 200,
+      "output": "{\"title\":\"movie/tmdb/348/x/Th1aQ2\",\"purpose\":\"play\",\"delivery\":\"transcode\",\"transcode\":{\"audioCodec\":\"copy\"},\"versionId\":\"Th0\",\"audioTrack\":\"a0\",\"startPositionMs\":0,\"counts\":\"streams\",\"progressSeconds\":60,\"idleSeconds\":120}"
+    },
+    {
+      "name": "a track, audioCodec aac with the transcodes all used: 503 server-busy",
+      "call": "play",
+      "inUse": {
+        "streams": 0,
+        "transcodes": 1,
+        "downloads": 0,
+        "downloadsToday": 0,
+        "serverTranscodesFree": 0
+      },
+      "text": "{\"title\":\"track/mb/0c000000-0000-4000-8000-000000000003\",\"delivery\":\"transcode\",\"transcode\":{\"audioCodec\":\"aac\"}}",
+      "valid": false,
+      "status": 503,
+      "type": "server-busy",
+      "reason": "the carrier's transcodes are all in use, or 0"
+    },
+    {
+      "name": "a track, burnSubtitle: ignored, nothing to burn it into",
+      "call": "play",
+      "text": "{\"title\":\"track/mb/0c000000-0000-4000-8000-000000000003\",\"delivery\":\"transcode\",\"transcode\":{\"audioCodec\":\"aac\",\"burnSubtitle\":\"s0\"}}",
+      "valid": true,
+      "status": 200,
+      "output": "{\"title\":\"track/mb/0c000000-0000-4000-8000-000000000003\",\"purpose\":\"play\",\"delivery\":\"transcode\",\"transcode\":{\"audioCodec\":\"aac\",\"audioChannels\":2},\"versionId\":\"Vq3kM0aZ7pXc\",\"audioTrack\":\"a0\",\"startPositionMs\":0,\"counts\":\"streams\",\"transcodes\":\"carrier and source\",\"progressSeconds\":60,\"idleSeconds\":120}"
+    },
+    {
+      "name": "a track, a malformed burnSubtitle: ignored",
+      "call": "play",
+      "text": "{\"title\":\"track/mb/0c000000-0000-4000-8000-000000000003\",\"delivery\":\"transcode\",\"transcode\":{\"burnSubtitle\":\"s01\"}}",
+      "valid": true,
+      "status": 200,
+      "output": "{\"title\":\"track/mb/0c000000-0000-4000-8000-000000000003\",\"purpose\":\"play\",\"delivery\":\"transcode\",\"transcode\":{\"audioCodec\":\"aac\",\"audioChannels\":2},\"versionId\":\"Vq3kM0aZ7pXc\",\"audioTrack\":\"a0\",\"startPositionMs\":0,\"counts\":\"streams\",\"transcodes\":\"carrier and source\",\"progressSeconds\":60,\"idleSeconds\":120}"
+    },
+    {
+      "name": "a track, a burnSubtitle that isn't a string: ignored",
+      "call": "play",
+      "text": "{\"title\":\"track/mb/0c000000-0000-4000-8000-000000000003\",\"delivery\":\"transcode\",\"transcode\":{\"burnSubtitle\":4}}",
+      "valid": true,
+      "status": 200,
+      "output": "{\"title\":\"track/mb/0c000000-0000-4000-8000-000000000003\",\"purpose\":\"play\",\"delivery\":\"transcode\",\"transcode\":{\"audioCodec\":\"aac\",\"audioChannels\":2},\"versionId\":\"Vq3kM0aZ7pXc\",\"audioTrack\":\"a0\",\"startPositionMs\":0,\"counts\":\"streams\",\"transcodes\":\"carrier and source\",\"progressSeconds\":60,\"idleSeconds\":120}"
     },
     {
       "name": "range keep: the copy's transfer and primaries kept",
@@ -5089,6 +5203,22 @@
       "name": "an entry naming no copy of its own: its first",
       "request": "{\"title\":\"track/mb/0c000000-0000-4000-8000-000000000003\",\"queue\":[{\"title\":\"track/mb/0c000000-0000-4000-8000-000000000004\"},{\"title\":\"track/local/Tl5Kp2\"}],\"delivery\":\"transcode\",\"transcode\":{\"audioCodec\":\"opus\"}}",
       "entry": "{\"title\":\"track/mb/0c000000-0000-4000-8000-000000000004\",\"versionId\":\"Zz9\"}",
+      "valid": true,
+      "status": 200,
+      "output": "{\"title\":\"track/mb/0c000000-0000-4000-8000-000000000004\",\"purpose\":\"play\",\"delivery\":\"transcode\",\"transcode\":{\"audioCodec\":\"opus\",\"audioChannels\":2},\"versionId\":\"Tb1\",\"audioTrack\":\"a0\",\"startPositionMs\":0,\"counts\":\"\",\"transcodes\":\"carrier and source\"}"
+    },
+    {
+      "name": "an entry's versionId of any form, naming no copy: its first",
+      "request": "{\"title\":\"track/mb/0c000000-0000-4000-8000-000000000003\",\"queue\":[{\"title\":\"track/mb/0c000000-0000-4000-8000-000000000004\"},{\"title\":\"track/local/Tl5Kp2\"}],\"delivery\":\"transcode\",\"transcode\":{\"audioCodec\":\"opus\"}}",
+      "entry": "{\"title\":\"track/mb/0c000000-0000-4000-8000-000000000004\",\"versionId\":\"../x\"}",
+      "valid": true,
+      "status": 200,
+      "output": "{\"title\":\"track/mb/0c000000-0000-4000-8000-000000000004\",\"purpose\":\"play\",\"delivery\":\"transcode\",\"transcode\":{\"audioCodec\":\"opus\",\"audioChannels\":2},\"versionId\":\"Tb1\",\"audioTrack\":\"a0\",\"startPositionMs\":0,\"counts\":\"\",\"transcodes\":\"carrier and source\"}"
+    },
+    {
+      "name": "an entry's versionId of 65 characters: its first",
+      "request": "{\"title\":\"track/mb/0c000000-0000-4000-8000-000000000003\",\"queue\":[{\"title\":\"track/mb/0c000000-0000-4000-8000-000000000004\"},{\"title\":\"track/local/Tl5Kp2\"}],\"delivery\":\"transcode\",\"transcode\":{\"audioCodec\":\"opus\"}}",
+      "entry": "{\"title\":\"track/mb/0c000000-0000-4000-8000-000000000004\",\"versionId\":\"vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv\"}",
       "valid": true,
       "status": 200,
       "output": "{\"title\":\"track/mb/0c000000-0000-4000-8000-000000000004\",\"purpose\":\"play\",\"delivery\":\"transcode\",\"transcode\":{\"audioCodec\":\"opus\",\"audioChannels\":2},\"versionId\":\"Tb1\",\"audioTrack\":\"a0\",\"startPositionMs\":0,\"counts\":\"\",\"transcodes\":\"carrier and source\"}"

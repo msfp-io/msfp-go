@@ -149,10 +149,10 @@ type PlayRequest struct {
 	// it; ReadPlay leaves it to CheckQueue.
 	Queue []QueueAsk `json:"queue,omitempty"`
 
-	// emptyTrack: the request had an audioTrack or a burnSubtitle that
-	// was "" (or a burnSubtitle that wasn't a string), which reads as
-	// absent but is malformed.
-	emptyTrack bool
+	// emptyTrack: the request had an audioTrack that was "", which
+	// reads as absent but is malformed; badBurn the same of a
+	// burnSubtitle that was "" or not a string.
+	emptyTrack, badBurn bool
 }
 
 // TrackIDsOK says whether the request's track IDs have their forms, as
@@ -160,7 +160,7 @@ type PlayRequest struct {
 // audioTrack a<n>, transcode.burnSubtitle s<n>; n from 0 to 999 without
 // leading zeros.
 func (r PlayRequest) TrackIDsOK() bool {
-	if r.emptyTrack {
+	if r.emptyTrack || r.badBurn {
 		return false
 	}
 	if _, ok := TrackID(r.AudioTrack, 'a'); r.AudioTrack != "" && !ok {
@@ -256,7 +256,8 @@ type PlayReader struct {
 // those of earlier drafts among them (container, audioLanguage,
 // subtitleLanguage, subtitleTrack). Track IDs are checked later, at step
 // 4 (TrackIDsOK); a delivery or a target the source doesn't make, at
-// step 7 (Serve). Music's queue is left to CheckQueue.
+// step 7 (Serve); a music track's burnSubtitle is ignored, whatever it
+// holds (MSFP Media music 5). Music's queue is left to CheckQueue.
 func (pr PlayReader) Read(body []byte) (PlayRequest, error) {
 	o, err := requestObject(body, playMembers)
 	if err != nil {
@@ -330,6 +331,11 @@ func (pr PlayReader) Read(body []byte) (PlayRequest, error) {
 	if !PurposeAllows(r.Purpose, r.Delivery, r.Transcode) {
 		return r, badPlay("purpose " + r.Purpose + " doesn't take that delivery")
 	}
+	// A track's burnSubtitle is ignored, whatever it holds: there is no
+	// picture to burn it into (MSFP Media music 5).
+	if r.Transcode != nil && IsMusicKey(r.Title, "track") {
+		r.Transcode.BurnSubtitle, r.badBurn = "", false
+	}
 	return r, nil
 }
 
@@ -362,7 +368,7 @@ func (o members) readDelivery(r *PlayRequest) error {
 		if err != nil {
 			return err
 		}
-		r.Transcode, r.emptyTrack = &t, r.emptyTrack || empty
+		r.Transcode, r.badBurn = &t, empty
 	}
 	return nil
 }

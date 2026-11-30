@@ -36,7 +36,8 @@ var MusicRemuxTypes = []string{"audio/" + SegmentsTS, "audio/" + SegmentsMP4}
 // entries, in order, or a *PlayRefusal. 400 when title isn't a track key
 // or queue isn't an array of objects, holds more than MaxQueue entries,
 // or an entry whose title isn't a track key in canonical form, is title
-// itself or a repeat, whose versionId isn't of an ID's form, whose
+// itself or a repeat, whose versionId isn't a string (any string is
+// taken: one naming none of the track's copies plays its first), whose
 // delivery isn't a token, whose mediaType comes without its own delivery
 // remux or isn't a media type (or is missing with its own remux), or
 // whose transcode comes without its own delivery transcode or isn't a
@@ -74,16 +75,21 @@ func CheckQueue(title string, queue json.RawMessage) ([]QueueAsk, error) {
 		}
 		a := QueueAsk{Title: s}
 		if v, present := o["versionId"]; present {
-			if a.VersionID, _ = v.(string); !ID(a.VersionID) {
-				return nil, badPlay("queue entry " + strconv.Itoa(i) + ": versionId isn't a version ID")
+			// Any string: one naming none of the track's copies, of any
+			// form, plays its first copy (MSFP Media music 5.2).
+			var isString bool
+			if a.VersionID, isString = v.(string); !isString {
+				return nil, badPlay("queue entry " + strconv.Itoa(i) + ": versionId isn't a string")
 			}
 		}
 		var r PlayRequest
 		if err := members(o).readDelivery(&r); err != nil {
 			return nil, err
 		}
-		if r.emptyTrack {
-			return nil, badPlay("queue entry " + strconv.Itoa(i) + ": a malformed burnSubtitle")
+		// A queued track's burnSubtitle is ignored, whatever it holds:
+		// there is no picture to burn it into (MSFP Media music 5).
+		if r.Transcode != nil {
+			r.Transcode.BurnSubtitle = ""
 		}
 		a.Delivery, a.MediaType, a.Transcode = r.Delivery, r.MediaType, r.Transcode
 		switch {
@@ -201,7 +207,10 @@ func ReadQueue(raw json.RawMessage, asked []QueueAsk, delivery string) []QueueEn
 		if d == DeliveryFile {
 			wantProtocol = ProtocolFile
 		}
-		if !ID(q.VersionID) || asked[at].VersionID != "" && q.VersionID != asked[at].VersionID ||
+		// The copy the entry named, when it named one of the track's
+		// copies: one out of the form of version IDs names none, and the
+		// first copy plays (MSFP Media music 5.2).
+		if !ID(q.VersionID) || ID(asked[at].VersionID) && q.VersionID != asked[at].VersionID ||
 			!slices.Contains([]string{MethodDirect, MethodRemux, MethodTranscode}, q.Method) ||
 			methodOf[d] != "" && q.Method != methodOf[d] || q.Protocol != wantProtocol {
 			continue
