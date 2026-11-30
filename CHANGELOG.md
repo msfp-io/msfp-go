@@ -25,6 +25,9 @@
   followed (audio counted apart with `audioStreams`, `audioStreams` 0
   refusing music; the most generous limits with 0 the largest for
   `bitrateKbps`, `downloadKbps` and `downloadsPerDay`); tests for them.
+- `limits` in a `libraries` answer: a member that isn't an integer (null
+  included) is ignored alone, the others kept; before, the whole object
+  was ignored (msfp-spec 3ad95df). Vectors from msfp-spec 3ad95df.
 
 
 ## v0.12.0 (2026-11-29): hostile peers bounded, groups capped, playback ended at use

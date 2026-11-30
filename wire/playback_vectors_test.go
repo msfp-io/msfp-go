@@ -257,7 +257,7 @@ func readPlaybackVectors(t *testing.T) (media, carrier pbVectors) {
 		t.Fatal("playing.json: not every case read")
 	}
 	v = carrier
-	if len(v.Requests) != 10 || len(v.Delivers) != 1 || len(v.Answers) != 8 || len(v.Scans) != 19 || len(v.Limits) != 21 ||
+	if len(v.Requests) != 10 || len(v.Delivers) != 1 || len(v.Answers) != 8 || len(v.Scans) != 19 || len(v.Limits) != 22 ||
 		len(v.Replaces)+len(v.Baseline)+len(v.Downs)+len(v.Reports)+len(v.Queue)+len(v.Restarts)+len(v.Refusals) != 0 {
 		t.Fatal("playback.json: not every case read")
 	}

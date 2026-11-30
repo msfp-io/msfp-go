@@ -6,7 +6,7 @@
     "For play, output is what the owning server starts, members as in MSFP Media's playing.json, and for a scan the scanBytes its answer states, before the playback it replaces.",
     "progress and stop cases carry playback: the owning server's playback the id names (state started, active or ended; unknown: another pairing's or never given), its purpose, title and queue, when its play was answered (playedAt), the at of the latest report it has (lastAt). output: effect (recorded, recorded and ended, ended, ignored, unchanged), the state after, and what is recorded (paused when a progress says true).",
     "answers: text is a play answer; asked is what the viewer's server asked (purpose, delivery) and knows, as in MSFP Media's playing.json; output is what it keeps, with scanBytes after progressSeconds for a scan alone: the answer's when an integer from 4 MiB to 1 GiB, else 4 MiB, 4,194,304 bytes (playback section 8). In the answer of a play, scanBytes is unknown, not kept.",
-    "limits: text is the limits object of a libraries answer; valid false: ignored whole; output is what the caller keeps, the new members 0 when absent, and whether it offers downloads and asks for scans (MSFP playback section 5). scanBytes is no member of limits since proposal 17."
+    "limits: text is the limits object of a libraries answer; valid false: ignored whole (limits that aren't an object); a member that isn't an integer, or is out of range, is ignored alone; output is what the caller keeps, the new members 0 when absent, and whether it offers downloads and asks for scans (MSFP playback section 5). scanBytes is no member of limits since proposal 17."
   ],
   "context": {
     "copies": {
@@ -437,6 +437,132 @@
               "codec": "opus",
               "channels": 2,
               "sampleRate": 48000
+            }
+          ]
+        },
+        {
+          "id": "Mute",
+          "parts": 1,
+          "etag": "eMute",
+          "size": 5100000000,
+          "durationMs": 8160000,
+          "video": {
+            "codec": "h264",
+            "codecs": "avc1.640028",
+            "height": 1080,
+            "bitDepth": 8,
+            "colour": {
+              "primaries": 1,
+              "transfer": 1,
+              "matrix": 1
+            }
+          },
+          "audio": null
+        },
+        {
+          "id": "NoDepth",
+          "parts": 1,
+          "etag": "eNoDepth",
+          "size": 5100000000,
+          "durationMs": 8160000,
+          "video": {
+            "codec": "h264",
+            "codecs": "avc1.640028",
+            "height": 1080,
+            "colour": {
+              "primaries": 1,
+              "transfer": 1,
+              "matrix": 1
+            }
+          },
+          "audio": [
+            {
+              "id": "a1",
+              "codec": "aac",
+              "codecs": "mp4a.40.2",
+              "channels": 2,
+              "sampleRate": 48000,
+              "default": true
+            }
+          ]
+        },
+        {
+          "id": "NoCh",
+          "parts": 1,
+          "etag": "eNoCh",
+          "size": 5100000000,
+          "durationMs": 8160000,
+          "video": {
+            "codec": "h264",
+            "codecs": "avc1.640028",
+            "height": 1080,
+            "bitDepth": 8,
+            "colour": {
+              "primaries": 1,
+              "transfer": 1,
+              "matrix": 1
+            }
+          },
+          "audio": [
+            {
+              "id": "a1",
+              "codec": "aac",
+              "codecs": "mp4a.40.2",
+              "sampleRate": 48000
+            }
+          ]
+        },
+        {
+          "id": "NoHz",
+          "parts": 1,
+          "etag": "eNoHz",
+          "size": 5100000000,
+          "durationMs": 8160000,
+          "video": {
+            "codec": "h264",
+            "codecs": "avc1.640028",
+            "height": 1080,
+            "bitDepth": 8,
+            "colour": {
+              "primaries": 1,
+              "transfer": 1,
+              "matrix": 1
+            }
+          },
+          "audio": [
+            {
+              "id": "a1",
+              "codec": "aac",
+              "codecs": "mp4a.40.2",
+              "channels": 2
+            }
+          ]
+        },
+        {
+          "id": "Dur0",
+          "parts": 1,
+          "etag": "eDur0",
+          "size": 5100000000,
+          "durationMs": 0,
+          "video": {
+            "codec": "h264",
+            "codecs": "avc1.640028",
+            "height": 1080,
+            "bitDepth": 8,
+            "colour": {
+              "primaries": 1,
+              "transfer": 1,
+              "matrix": 1
+            }
+          },
+          "audio": [
+            {
+              "id": "a1",
+              "codec": "aac",
+              "codecs": "mp4a.40.2",
+              "channels": 2,
+              "sampleRate": 48000,
+              "default": true
             }
           ]
         }
@@ -1343,22 +1469,28 @@
       "output": "{\"streams\":2,\"downloads\":0,\"downloadsPerDay\":0,\"downloadKbps\":0,\"scansPerDay\":0,\"offersDownloads\":false,\"offersScans\":false}"
     },
     {
-      "name": "a member as a string: the limits ignored",
+      "name": "a member as a string: ignored alone, the others kept",
       "text": "{\"streams\":2,\"downloads\":\"1\"}",
-      "valid": false,
-      "reason": "downloads isn't an integer: limits ignored"
+      "valid": true,
+      "output": "{\"streams\":2,\"downloads\":0,\"downloadsPerDay\":0,\"downloadKbps\":0,\"scansPerDay\":0,\"offersDownloads\":false,\"offersScans\":false}"
     },
     {
-      "name": "a member with a fraction: the limits ignored",
+      "name": "a member with a fraction: ignored alone, the others kept",
       "text": "{\"streams\":2,\"scansPerDay\":1000.0}",
-      "valid": false,
-      "reason": "scansPerDay isn't an integer: limits ignored"
+      "valid": true,
+      "output": "{\"streams\":2,\"downloads\":0,\"downloadsPerDay\":0,\"downloadKbps\":0,\"scansPerDay\":0,\"offersDownloads\":false,\"offersScans\":false}"
     },
     {
-      "name": "a null member: the limits ignored",
+      "name": "a null member: ignored alone, the others kept",
       "text": "{\"streams\":2,\"downloadKbps\":null}",
-      "valid": false,
-      "reason": "downloadKbps isn't an integer: limits ignored"
+      "valid": true,
+      "output": "{\"streams\":2,\"downloads\":0,\"downloadsPerDay\":0,\"downloadKbps\":0,\"scansPerDay\":0,\"offersDownloads\":false,\"offersScans\":false}"
+    },
+    {
+      "name": "a member as a string beside downloads: downloads still offered",
+      "text": "{\"downloads\":2,\"downloadsPerDay\":\"10\"}",
+      "valid": true,
+      "output": "{\"downloads\":2,\"downloadsPerDay\":0,\"downloadKbps\":0,\"scansPerDay\":0,\"offersDownloads\":true,\"offersScans\":false}"
     },
     {
       "name": "limits that aren't an object: ignored",

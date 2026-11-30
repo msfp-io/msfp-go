@@ -109,8 +109,8 @@ func ScanCap(scanBytes int64) int64 {
 
 // ReadLimits reads the limits object of a libraries answer as a caller
 // keeps it (playback section 5): false, ignored whole, for one that isn't
-// an object or one of whose members isn't an integer (null included); a
-// member out of its range is ignored alone; transcodes above streams is
+// an object; a member that isn't an integer (null included) or is out of
+// its range is ignored alone, the others kept; transcodes above streams is
 // ignored only when streams is kept, audioTranscodes likewise; unknown
 // members are ignored, scanBytes of earlier drafts among them.
 func ReadLimits(raw []byte) (KeptLimits, bool) {
@@ -131,7 +131,7 @@ func ReadLimits(raw []byte) (KeptLimits, bool) {
 		}
 		n, ok := integerOf(v)
 		if !ok {
-			return KeptLimits{}, false
+			continue // not an integer (null included): ignored alone
 		}
 		if n >= m.lo && n <= m.top {
 			*m.of(&k.Limits) = int(n)
