@@ -25,8 +25,10 @@ type Engine struct {
 	bgActive atomic.Int64
 	// groupsTick is when the groups were last looked at for a sync.
 	groupsTick time.Time
-	cfg        Config
-	log        *slog.Logger
+	// checkpointing: the groups this server signs a checkpoint of now.
+	checkpointing sync.Map
+	cfg           Config
+	log           *slog.Logger
 	// parts are the parts this server speaks (Config.Parts); started is
 	// when it opened.
 	parts   map[string][]int

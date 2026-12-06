@@ -94,13 +94,13 @@ func (e *Engine) SeedGroupForTest(ctx context.Context, id string) error {
 
 // ReceiveForTest is receive: events as a member passes them on.
 func (e *Engine) ReceiveForTest(ctx context.Context, id string, events []wire.Envelope) error {
-	_, err := e.receive(ctx, id, events, nil, "")
+	_, err := e.receive(ctx, id, events, nil, "", "")
 	return err
 }
 
 // ReceiveMailForTest is receive with mail, as a member passes it on.
 func (e *Engine) ReceiveMailForTest(ctx context.Context, id string, mail []wire.Envelope) error {
-	_, err := e.receive(ctx, id, nil, mail, "")
+	_, err := e.receive(ctx, id, nil, mail, "", "")
 	return err
 }
 
@@ -178,4 +178,12 @@ func SetRelayBoundsForTest(segment int64, idle time.Duration) func() {
 	oldSegment, oldIdle := segmentCap, mediaIdle
 	segmentCap, mediaIdle = segment, idle
 	return func() { segmentCap, mediaIdle = oldSegment, oldIdle }
+}
+
+// SetCheckpointAboveForTest sets how many events above the line make the
+// owner sign a checkpoint, until the function it gives is called.
+func SetCheckpointAboveForTest(n int) func() {
+	old := checkpointAbove
+	checkpointAbove = n
+	return func() { checkpointAbove = old }
 }

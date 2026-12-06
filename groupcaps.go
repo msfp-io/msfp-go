@@ -67,14 +67,17 @@ func eventsKey(envs []wire.Envelope) [32]byte {
 // compute is wire.ComputeGroup for a group's envelopes, kept while they
 // are the same. The state it gives is a copy the caller may replace
 // (sign does); its maps and results are shared, and only read.
-func (e *Engine) compute(id string, envs []wire.Envelope) (*wire.GroupState, map[string]wire.EventResult) {
+func (e *Engine) compute(id string, envs []wire.Envelope, doc []byte) (*wire.GroupState, map[string]wire.EventResult) {
 	key := eventsKey(envs)
+	if doc != nil {
+		key = sha256.Sum256(append(key[:], doc...))
+	}
 	e.groupStates.mu.Lock()
 	c := e.groupStates.by[id]
 	e.groupStates.mu.Unlock()
 	if c == nil || c.key != key {
 		computes.Add(1)
-		s, results := wire.ComputeGroup(id, envs)
+		s, results := wire.ComputeGroupFrom(id, envs, doc)
 		c = &groupComputed{key: key, state: s, results: results, keys: map[string]bool{}}
 		for _, m := range s.Members {
 			c.keys[m.Key] = true
@@ -152,14 +155,14 @@ func headOf(ev StoredEvent) eventHead {
 // eventCounts counts a group's kept events for the caps of groups section
 // 3.2.
 type eventCounts struct {
-	all      int
-	member   map[string]int
+	all      int            // above the line, the owner events left out
 	day      map[string]int // member + day
 	profiles map[string]int // member + day
+	s        *wire.GroupState
 }
 
-func newEventCounts(kept []StoredEvent) *eventCounts {
-	c := &eventCounts{member: map[string]int{}, day: map[string]int{}, profiles: map[string]int{}}
+func newEventCounts(kept []StoredEvent, s *wire.GroupState) *eventCounts {
+	c := &eventCounts{day: map[string]int{}, profiles: map[string]int{}, s: s}
 	for _, ev := range kept {
 		c.add(headOf(ev))
 	}
@@ -170,19 +173,34 @@ func dayOf(h eventHead) string {
 	return h.member + " " + time.Unix(h.date, 0).UTC().Format(time.DateOnly)
 }
 
+func (c *eventCounts) owners(h eventHead) bool {
+	return h.member == c.s.Owner && wire.IsOwnerEvent(h.typ)
+}
+
 func (c *eventCounts) add(h eventHead) {
-	c.all++
-	c.member[h.member]++
-	c.day[dayOf(h)]++
-	if h.typ == wire.EventProfile {
-		c.profiles[dayOf(h)]++
+	if h.seq > c.s.Line(h.member) && !c.owners(h) {
+		c.all++
+	}
+	if h.typ != wire.EventCheckpoint && h.typ != wire.EventLeft {
+		c.day[dayOf(h)]++
+		if h.typ == wire.EventProfile {
+			c.profiles[dayOf(h)]++
+		}
 	}
 }
 
-// room says whether one more event fits the caps.
-func (c *eventCounts) room(h eventHead) bool {
-	return c.all < maxGroupEvents && c.member[h.member] < maxMemberEvents && c.day[dayOf(h)] < maxMemberEventsPerDay &&
-		(h.typ != wire.EventProfile || c.profiles[dayOf(h)] < maxMemberProfilesPerDay)
+// room says whether one more event fits the caps: a member's seq at most
+// 10,000 above its line; the group's events above the line, owner events
+// left out; and of a member's day, one more than it may sign, which keeps
+// the proof of its overflow (groups section 3.2). Checkpoints, and a
+// member's lowest left not replayed (exempt), count toward no cap.
+func (c *eventCounts) room(h eventHead, exempt bool) bool {
+	if h.typ == wire.EventCheckpoint || exempt {
+		return true
+	}
+	return h.seq-c.s.Line(h.member) <= maxMemberEvents && (c.all < maxGroupEvents || c.owners(h)) &&
+		(h.typ == wire.EventLeft || c.day[dayOf(h)] <= maxMemberEventsPerDay &&
+			(h.typ != wire.EventProfile || c.profiles[dayOf(h)] <= maxMemberProfilesPerDay))
 }
 
 // byMemberSeq orders events by member ID, then seq: the order the caps

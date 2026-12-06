@@ -1,7 +1,6 @@
 package wire
 
 import (
-	"cmp"
 	"crypto/ecdh"
 	"crypto/hpke"
 	"crypto/sha256"
@@ -11,7 +10,6 @@ import (
 	"slices"
 	"sort"
 	"strconv"
-	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -116,6 +114,10 @@ type Event struct {
 	Ban            string          `json:"ban,omitempty"`
 	KeepPairings   *bool           `json:"keepPairings,omitempty"`
 	Statement      json.RawMessage `json:"statement,omitempty"`
+	// A checkpoint's (groups section 3.7).
+	Watermarks map[string]int64 `json:"watermarks,omitempty"`
+	State      string           `json:"state,omitempty"`
+	Covered    string           `json:"covered,omitempty"`
 }
 
 // SignEvent signs an event's payload with key, and gives its envelope and
@@ -182,7 +184,7 @@ type GroupState struct {
 	Reasons  map[string]string // member ID -> its ban's reason
 	// WasBanned is a banned server as it was a member, for the panels.
 	WasBanned map[string]GroupMember
-	Excluded  []string // equivocation
+	Excluded  []string // out by a proof: equivocation or overflow
 	Dissolved bool
 	Keep      bool // dissolved with keepPairings
 	OwnerSeq  int64
@@ -198,6 +200,12 @@ type GroupState struct {
 	capRank    map[string]int       // joined event ID -> its rank in its inviter's UTC day
 	everMember map[string]bool      // members that were named by a counted founded or joined
 	highest    map[string]int64     // member -> its highest seq kept, whatever its verdict
+
+	outKind       map[string]string // excluded member -> "equivocation" or "overflow"
+	latestProfile map[string]string // member -> the ID of its latest profile replayed or restored
+	selected      string            // the selected checkpoint's ID
+	lines         map[string]int64  // member -> its retirement line
+	rules         replayRules
 }
 
 type adminChange struct {
@@ -216,7 +224,8 @@ func NewGroupState() *GroupState {
 	return &GroupState{Members: map[string]*GroupMember{}, Banned: map[string]string{}, Reasons: map[string]string{}, WasBanned: map[string]GroupMember{},
 		Settings: DefaultGroupSettings, seq: map[string]int64{}, dates: map[string]int64{}, banCut: map[string]int64{},
 		removedAt: map[string]int64{}, bannedAt: map[string]int64{}, revoked: map[string]keyFrom{},
-		keys: map[string][]keyFrom{}, capRank: map[string]int{}, everMember: map[string]bool{}, highest: map[string]int64{}}
+		keys: map[string][]keyFrom{}, capRank: map[string]int{}, everMember: map[string]bool{}, highest: map[string]int64{},
+		outKind: map[string]string{}, latestProfile: map[string]string{}}
 }
 
 // Seq is a member's last kept seq.
@@ -332,6 +341,9 @@ type EventResult struct {
 	Event   Event
 	Verdict Verdict
 	Reason  string
+	// Standing: a Retired event a copy keeps all the same (groups section
+	// 3.7, "What a copy keeps").
+	Standing bool
 }
 
 // CheckEvent reads an envelope as a member keeps it (groups section 3.2):
@@ -392,71 +404,20 @@ func (c cuts) equal(d cuts) bool {
 // their target after a seq whenever they come: the replay starts again
 // with them applied from the start, until they no longer change.
 func ComputeGroup(group string, envs []Envelope) (*GroupState, map[string]EventResult) {
-	var events []*kept
-	seen := map[string]bool{}
-	for _, e := range envs {
-		ev, b, id, err := readEnvelope(e)
-		if err != nil || seen[id] || (ev.Type == EventFounded && id != group) || (ev.Type != EventFounded && ev.Group != group) {
-			continue
-		}
-		seen[id] = true
-		events = append(events, &kept{ev: ev, b: b, id: id})
-	}
-	slices.SortFunc(events, func(a, b *kept) int { return strings.Compare(a.id, b.id) })
-	// Only events signed with one of their member's keys are kept (section
-	// 3.2, item 4): the others are forged, set aside before the cap, the
-	// replay and the members' highest seq, ready or not.
-	keys := memberKeys(events)
-	var forged []*kept
-	ours := events[:0]
-	for _, k := range events {
-		if keys[k.ev.Member][k.ev.Signer] {
-			ours = append(ours, k)
-		} else {
-			forged = append(forged, k)
-		}
-	}
-	events = ours
-	// The daily cap: each inviter's joined events of a UTC day, in date
-	// then ID order, among those kept (section 3.5).
-	capRank := map[string]int{}
-	byDay := map[string][]*kept{}
-	for _, k := range events {
-		if k.ev.Type == EventJoined {
-			day := k.ev.Member + " " + time.Unix(k.ev.Date, 0).UTC().Format(time.DateOnly)
-			byDay[day] = append(byDay[day], k)
-		}
-	}
-	for _, list := range byDay {
-		slices.SortStableFunc(list, func(a, b *kept) int { return cmp.Compare(a.ev.Date, b.ev.Date) })
-		for i, k := range list {
-			capRank[k.id] = i
-		}
-	}
-	var c cuts
-	var s *GroupState
-	var results map[string]EventResult
-	for range 8 {
-		var next cuts
-		s, results, next = replay(events, c, capRank)
-		if next.equal(c) {
-			break
-		}
-		c = next
-	}
-	for _, k := range forged {
-		results[k.id] = EventResult{Event: k.ev, Verdict: Forged, Reason: "signer isn't one of its member's keys"}
-	}
-	return s, results
+	return ComputeGroupFrom(group, envs, nil)
 }
 
 // replay replays the events once, with the cuts applied from the start,
 // and gives the cuts its counted events make.
-func replay(events []*kept, c cuts, capRank map[string]int) (*GroupState, map[string]EventResult, cuts) {
+func replay(events []*kept, c cuts, capRank map[string]int, rules replayRules) (*GroupState, map[string]EventResult, cuts) {
 	s := NewGroupState()
+	s.rules = rules
+	if rules.base != nil {
+		s.restore(rules.base)
+	}
 	s.capRank = capRank
 	maps.Copy(s.bannedAt, c.banned)
-	maps.Copy(s.banCut, c.banned)
+	maps.Copy(s.banCut, s.bannedAt)
 	maps.Copy(s.removedAt, c.removed)
 	maps.Copy(s.revoked, c.revoked)
 	next := cuts{banned: map[string]int64{}, removed: map[string]int64{}, revoked: map[string]keyFrom{}}
@@ -641,6 +602,11 @@ func (s *GroupState) step(k *kept, bySeq map[string][]*kept, final bool) (Verdic
 	if !s.everMember[ev.Member] {
 		return Pending, "" // its joined hasn't counted yet
 	}
+	if ev.Type == EventCheckpoint && id == s.selected {
+		// The checkpoint the replay starts from: it changes nothing.
+		s.keep(ev, k.b, id)
+		return Counted, ""
+	}
 	refuse := func(reason string) (Verdict, string) {
 		s.keep(ev, k.b, id)
 		// An owner event replayed without counting takes its ownerSeq
@@ -662,12 +628,15 @@ func (s *GroupState) step(k *kept, bySeq map[string][]*kept, final bool) (Verdic
 	// with this seq: both are dropped, the member excluded.
 	for _, other := range bySeq[ev.Member+" "+strconv.FormatInt(ev.Seq, 10)] {
 		if other.id != id && s.signedByMember(other.ev) {
-			if !slices.Contains(s.Excluded, ev.Member) {
-				s.Excluded = append(s.Excluded, ev.Member)
-				s.remove(ev.Member)
-			}
+			s.exclude(ev.Member, "equivocation")
 			return refuse("equivocation: two events with one seq")
 		}
+	}
+	// Overflow (section 3.2): from the proof's day on, none of the
+	// member's events counts, and it is out as if banned.
+	if day, ok := s.rules.overflow[ev.Member]; ok && ev.Date >= day {
+		s.exclude(ev.Member, "overflow")
+		return refuse("overflow: more events in a day than a member signs")
 	}
 	if s.Dissolved {
 		return refuse("the group is dissolved")
@@ -695,6 +664,9 @@ func (s *GroupState) step(k *kept, bySeq map[string][]*kept, final bool) (Verdic
 		if ev.OwnerSeq != s.OwnerSeq+1 {
 			return refuse("an owner event whose ownerSeq was taken")
 		}
+		if s.rules.frozen > 0 && ev.OwnerSeq >= s.rules.frozen && ev.Type != EventCheckpoint {
+			return refuse("the owner is frozen: a proof against its checkpoints")
+		}
 	}
 	if !owner && ev.AsOf > s.OwnerSeq {
 		return Pending, ""
@@ -719,6 +691,10 @@ func (s *GroupState) step(k *kept, bySeq map[string][]*kept, final bool) (Verdic
 	s.keep(ev, k.b, id)
 	return Counted, ""
 }
+
+// IsOwnerEvent says whether an event of the owner's of type t is an owner
+// event: one with an ownerSeq.
+func IsOwnerEvent(t string) bool { return isOwnerEvent(t) }
 
 func isOwnerEvent(t string) bool {
 	switch t {
@@ -757,7 +733,12 @@ func (s *GroupState) applySettings(st *GroupSettings) {
 func (s *GroupState) applyType(ev Event, id string, owner, admin bool) error {
 	member := func(m string) bool { _, ok := s.Members[m]; return ok }
 	switch ev.Type {
+	case EventCheckpoint:
+		if !owner {
+			return errors.New("checkpoints are the owner's")
+		}
 	case EventProfile:
+		s.latestProfile[ev.Member] = id
 		m := s.Members[ev.Member]
 		m.Name = CleanText(ev.Name, MaxGroupName)
 		if k, ok := Decode64(ev.EncryptionKey, 32); ok {

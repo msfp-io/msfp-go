@@ -16,7 +16,8 @@ import (
 
 // A member flooding its copy's neighbours: what they keep is capped
 // (MSFP groups section 3.2): 100 events of one member a day, 10 of them
-// profiles, 100 not ready per member. The state is computed once while
+// profiles, and one more as the proof of its overflow; 100 not ready per
+// member. The state is computed once while
 // the events are the same.
 func TestGroupEventCaps(t *testing.T) {
 	ctx := context.Background()
@@ -46,22 +47,22 @@ func TestGroupEventCaps(t *testing.T) {
 		}
 		return c
 	}
-	// 150 events of a type of a later version, one day: 100 kept, the
-	// two A had included.
+	// 150 events of a type of a later version, one day: 101 kept, the
+	// two A had included: 100 and the proof of A's overflow.
 	c := copyOf("C")
 	if err := c.eng.ReceiveForTest(ctx, g.ID, flood(3, 150, "x-note")); err != nil {
 		t.Fatal(err)
 	}
-	if n := kept(c); n != 100 {
-		t.Errorf("events of one member in a day: %d kept, want 100", n)
+	if n := kept(c); n != 101 {
+		t.Errorf("events of one member in a day: %d kept, want 101", n)
 	}
-	// 20 profiles in a day: 10 kept (A's first included), the rest not.
+	// 20 profiles in a day: 11 kept (A's first included), the rest not.
 	d := copyOf("D")
 	if err := d.eng.ReceiveForTest(ctx, g.ID, flood(3, 20, wire.EventProfile)); err != nil {
 		t.Fatal(err)
 	}
-	if n := kept(d); n != 11 {
-		t.Errorf("profiles of one member in a day: %d events kept, want 11 (founded and 10 profiles)", n)
+	if n := kept(d); n != 12 {
+		t.Errorf("profiles of one member in a day: %d events kept, want 12 (founded and 11 profiles)", n)
 	}
 	// 150 events that wait for a seq never sent: 100 kept.
 	f := copyOf("F")

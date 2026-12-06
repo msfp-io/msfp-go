@@ -219,7 +219,12 @@ type GroupRecord struct {
 	Via    string        `json:"via,omitempty"`
 	Events []StoredEvent `json:"events"`
 	Held   []StoredEvent `json:"held,omitempty"`
-	Mail   []StoredMail  `json:"mail,omitempty"`
+	// Document is the selected checkpoint's state document, base64url
+	// (MSFP groups section 3.7); Waiting the checkpoints that would be
+	// selected, kept aside until their document comes.
+	Document string        `json:"document,omitempty"`
+	Waiting  []StoredEvent `json:"waiting,omitempty"`
+	Mail     []StoredMail  `json:"mail,omitempty"`
 	// MailKey is this server's X25519 private key for the group's mail,
 	// sealed ("msfp group mail key").
 	MailKey []byte `json:"mailKey"`

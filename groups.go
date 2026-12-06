@@ -34,8 +34,11 @@ const (
 	groupSyncEvery      = 10 * time.Minute
 	groupSyncUncallable = 5 * time.Minute
 	maxSyncEvents       = 500
-	maxPushMail         = 100
-	maxKeptMail         = 1000
+	// maxWaiting caps the checkpoints kept aside until their document
+	// comes (groups section 3.7).
+	maxWaiting  = 8
+	maxPushMail = 100
+	maxKeptMail = 1000
 )
 
 // GroupSettings are a group's settings: the days before a member's
@@ -133,8 +136,28 @@ func groupsTx(tx Tx) (GroupsTx, error) {
 // stateOf is the state a group's kept events give (groups section 3.5),
 // whatever order they came in: computed once while they are the same.
 func (e *Engine) stateOf(g *GroupRecord) *wire.GroupState {
-	s, _ := e.compute(g.ID, envelopes(g.Events, g.Held))
+	s, _ := e.compute(g.ID, envelopes(g.Events, g.Held), docOf(g))
 	return s
+}
+
+// docOf is a group's selected checkpoint's state document; nil for none.
+func docOf(g *GroupRecord) []byte {
+	if g.Document == "" {
+		return nil
+	}
+	b, _ := wire.Decode64(g.Document, -1)
+	return b
+}
+
+// keepStanding drops the retired events a copy doesn't keep (groups
+// section 3.7, "What a copy keeps").
+func keepStanding(g *GroupRecord, results map[string]wire.EventResult) {
+	drop := func(ev StoredEvent) bool {
+		r := results[storedID(ev)]
+		return r.Verdict == wire.Retired && !r.Standing
+	}
+	g.Events = slices.DeleteFunc(g.Events, drop)
+	g.Held = slices.DeleteFunc(g.Held, drop)
 }
 
 // storedID is a stored event's ID: SHA-256 of its payload, base64url.
@@ -339,7 +362,7 @@ func (e *Engine) sign(g *GroupRecord, s *wire.GroupState, ev wire.Event) (Stored
 	if ev.Type == wire.EventFounded {
 		group = id
 	}
-	next, results := e.compute(group, append(envelopes(g.Events, g.Held), env))
+	next, results := e.compute(group, append(envelopes(g.Events, g.Held), env), docOf(g))
 	if r := results[id]; r.Verdict != wire.Counted {
 		return StoredEvent{}, ErrNoRight.with(errors.New(r.Reason))
 	}
@@ -1118,7 +1141,11 @@ func (e *Engine) sendMail(ctx context.Context, id, to, kind, answers string) err
 // that wait for earlier ones are held) and mail, within the caps of
 // groups sections 3.2 and 5, and passes what was new on to the others. It
 // gives how many events the caps left out.
-func (e *Engine) receive(ctx context.Context, id string, events []wire.Envelope, mail []wire.Envelope, from string) (int, error) {
+//
+// state is the state document a group-sync answer carried ("": none): a
+// checkpoint that would be selected is kept with it, and waits for it
+// otherwise (groups section 3.7).
+func (e *Engine) receive(ctx context.Context, id string, events []wire.Envelope, mail []wire.Envelope, state, from string) (int, error) {
 	var newEvents []StoredEvent
 	var newMail []StoredMail
 	var effects []func()
@@ -1151,28 +1178,91 @@ func (e *Engine) receive(ctx context.Context, id string, events []wire.Envelope,
 			head eventHead
 		}
 		var fresh []candidate
-		for _, env := range events {
+		offer := func(env wire.Envelope, received time.Time) {
 			if ev, eid, err := wire.CheckEvent(env, id, now); err == nil && !known[eid] {
 				known[eid] = true
-				fresh = append(fresh, candidate{StoredEvent{Event: env.Payload, Signature: env.Signature, Received: now},
+				fresh = append(fresh, candidate{StoredEvent{Event: env.Payload, Signature: env.Signature, Received: received},
 					eventHead{ev.Member, ev.Type, ev.Seq, ev.Date}})
 			}
 		}
+		for _, env := range events {
+			offer(env, now)
+		}
+		// The checkpoints that waited for their document are offered again,
+		// for as long as an event waits for what it needs.
+		waiting := g.Waiting
+		g.Waiting = nil
+		for _, w := range waiting {
+			if now.Sub(w.Received) < wire.HeldFor {
+				offer(wire.Envelope{Payload: w.Event, Signature: w.Signature}, w.Received)
+			}
+		}
 		slices.SortStableFunc(fresh, func(a, b candidate) int { return byMemberSeq(a.head, b.head) })
+		// A checkpoint that would be selected is kept with its state
+		// document; until it comes, the copy takes no new checkpoint into
+		// account (groups section 3.7), and asks the member that passed it
+		// on.
+		doc := docOf(g)
+		var given []byte
+		if b, ok := wire.Decode64(state, -1); ok && state != "" && len(b) <= wire.MaxStateDocument {
+			given = b
+		}
+		// Who owns the group at each ownerSeq: from the events kept and
+		// those that came with it.
+		withCPs, waits := envelopes(kept), false
+		for _, c := range fresh {
+			if c.head.typ != wire.EventCheckpoint {
+				withCPs = append(withCPs, wire.Envelope{Payload: c.ev.Event, Signature: c.ev.Signature})
+			}
+		}
+		fresh = slices.DeleteFunc(fresh, func(c candidate) bool {
+			if c.head.typ != wire.EventCheckpoint {
+				return false
+			}
+			env := wire.Envelope{Payload: c.ev.Event, Signature: c.ev.Signature}
+			sel, ok := wire.Selected(wire.Checkpoints(id, append(slices.Clone(withCPs), env)))
+			switch {
+			case !ok, doc != nil && sel.State == wire.StateHash(doc):
+			case given != nil && sel.State == wire.StateHash(given):
+				doc = given
+			default:
+				if len(g.Waiting) < maxWaiting {
+					g.Waiting = append(g.Waiting, c.ev)
+				}
+				waits = true
+				return true
+			}
+			withCPs = append(withCPs, env)
+			return false
+		})
+		if doc != nil {
+			g.Document = wire.Encode64(doc)
+		}
+		if waits && state == "" && from != "" {
+			effects = append(effects, func() {
+				e.background(func(ctx context.Context) {
+					if p, err := e.peerRecord(ctx, from); err == nil && p != nil && p.State == Paired {
+						_ = e.syncWith(ctx, id, p)
+					}
+				})
+			})
+		}
 		// The caps count events of their member's: forged ones, which the
 		// state sets aside, count for nobody.
 		all := slices.Clone(kept)
 		for _, c := range fresh {
 			all = append(all, c.ev)
 		}
-		s, results := e.compute(id, envelopes(all))
-		counts := newEventCounts(kept)
+		s, results := e.compute(id, envelopes(all), doc)
+		lowLeft := lowestLefts(results)
+		counts := newEventCounts(kept, s)
 		var added []StoredEvent
 		for _, c := range fresh {
-			if results[storedID(c.ev)].Verdict == wire.Forged {
+			eid := storedID(c.ev)
+			if r := results[eid]; r.Verdict == wire.Forged || r.Verdict == wire.Retired && !r.Standing {
 				continue
 			}
-			if !counts.room(c.head) {
+			if !counts.room(c.head, lowLeft[c.head.member] == eid) {
 				dropped++
 				continue
 			}
@@ -1180,7 +1270,8 @@ func (e *Engine) receive(ctx context.Context, id string, events []wire.Envelope,
 			added = append(added, c.ev)
 		}
 		if dropped > 0 {
-			s, results = e.compute(id, envelopes(kept, added))
+			s, results = e.compute(id, envelopes(kept, added), doc)
+			lowLeft = lowestLefts(results)
 		}
 		// Events not ready: at most so many per member and per group, those
 		// kept before first (section 3.2).
@@ -1198,11 +1289,18 @@ func (e *Engine) receive(ctx context.Context, id string, events []wire.Envelope,
 				// Not its member's: dropped.
 				isNew[eid] = false
 				continue
+			case r.Verdict == wire.Retired && !r.Standing:
+				// Retired, and not what a copy keeps (section 3.7).
+				isNew[eid] = false
+				continue
+			case lowLeft[r.Event.Member] == eid:
+				// A member's lowest left waits for its joined as long as it
+				// takes, outside every cap (section 3.2).
 			case r.Verdict == wire.Pending && now.Sub(ev.Received) >= wire.HeldFor:
 				// Waited too long for what it needs: dropped.
 				continue
 			case r.Verdict == wire.Pending:
-				if isNew[eid] && (pending >= maxGroupPending || pendingOf[r.Event.Member] >= maxMemberPending) {
+				if isNew[eid] && r.Event.Type != wire.EventCheckpoint && (pending >= maxGroupPending || pendingOf[r.Event.Member] >= maxMemberPending) {
 					// A later sync brings it again.
 					isNew[eid] = false
 					dropped++
@@ -1223,6 +1321,10 @@ func (e *Engine) receive(ctx context.Context, id string, events []wire.Envelope,
 			if r.Verdict == wire.Counted && !slices.Contains(types, r.Event.Type) {
 				types = append(types, r.Event.Type)
 			}
+		}
+		if len(g.Events) != len(kept)+len(added) {
+			// Some left out after all: the state of what is kept.
+			s, _ = e.compute(id, envelopes(g.Events), doc)
 		}
 		senders := mailSenders(g.Mail)
 		for _, env := range mail {
@@ -1465,6 +1567,17 @@ func (e *Engine) afterEvents(tx Tx, g *GroupRecord, s *wire.GroupState, effects 
 			})
 		}
 		return nil
+	}
+	// The owner sums the list up once it keeps too many events above the
+	// line (groups section 3.7).
+	if effects != nil && s.Owner == g.Me && len(g.Events) > checkpointAbove && e.aboveLine(g) > checkpointAbove {
+		*effects = append(*effects, func() {
+			e.background(func(ctx context.Context) {
+				if err := e.checkpoint(ctx, id); err != nil {
+					e.log.Info("msfp: a checkpoint couldn't be signed", "group", id, "error", err)
+				}
+			})
+		})
 	}
 	// Links with servers no longer members lose this group as a source.
 	peers, err := tx.Peers()
@@ -1771,6 +1884,7 @@ func (e *Engine) syncGroupsSoon(peer string) {
 func (e *Engine) syncWith(ctx context.Context, id string, p *PeerRecord) error {
 	for range 20 {
 		var have map[string]int64
+		var selected string
 		var mailIDs []string
 		var kept []StoredEvent
 		var keptMail []StoredMail
@@ -1783,7 +1897,8 @@ func (e *Engine) syncWith(ctx context.Context, id string, p *PeerRecord) error {
 			if err != nil || g == nil {
 				return cmpErr(err, ErrNotFound)
 			}
-			have = e.stateOf(g).Have()
+			s := e.stateOf(g)
+			have, selected = s.Have(), s.SelectedCheckpoint()
 			for _, m := range g.Mail {
 				mailIDs = append(mailIDs, m.ID)
 			}
@@ -1794,14 +1909,14 @@ func (e *Engine) syncWith(ctx context.Context, id string, p *PeerRecord) error {
 			return err
 		}
 		var ans groupSyncAnswer
-		r, err := e.call(ctx, p, callGroupSync, groupSyncRequest{Group: id, Have: have, Mail: mailIDs}, &ans, true)
+		r, err := e.call(ctx, p, callGroupSync, groupSyncRequest{Group: id, Have: have, Mail: mailIDs, Checkpoint: selected}, &ans, true)
 		if err != nil {
 			return err
 		}
 		if r.status != http.StatusOK {
 			return ErrUnreachable.with(errors.New(r.problem))
 		}
-		dropped, err := e.receive(ctx, id, ans.Events, ans.Mail, p.ID)
+		dropped, err := e.receive(ctx, id, ans.Events, ans.Mail, ans.State, p.ID)
 		if err != nil {
 			return err
 		}
@@ -1839,13 +1954,15 @@ func (e *Engine) syncWith(ctx context.Context, id string, p *PeerRecord) error {
 }
 
 type groupSyncRequest struct {
-	Group string           `json:"group"`
-	Have  map[string]int64 `json:"have"`
-	Mail  []string         `json:"mail,omitempty"`
+	Group      string           `json:"group"`
+	Have       map[string]int64 `json:"have"`
+	Mail       []string         `json:"mail,omitempty"`
+	Checkpoint string           `json:"checkpoint,omitempty"`
 }
 
 type groupSyncAnswer struct {
 	Events []wire.Envelope  `json:"events"`
+	State  string           `json:"state,omitempty"`
 	Mail   []wire.Envelope  `json:"mail"`
 	Have   map[string]int64 `json:"have"`
 	More   bool             `json:"more"`
@@ -1916,21 +2033,37 @@ func (e *Engine) groupSync(req *request) response {
 	if !ok || !e.on(req.peer, wire.PartGroups) {
 		return refuse(probNotFound)
 	}
-	ans := groupSyncAnswer{Events: []wire.Envelope{}, Mail: []wire.Envelope{}, Have: e.stateOf(g).Have()}
+	s := e.stateOf(g)
+	ans := groupSyncAnswer{Events: []wire.Envelope{}, Mail: []wire.Envelope{}, Have: s.Have()}
 	// What the caller lacks, by member then seq, before the cap (section
-	// 8.1): the cap never leaves a gap in a member's events.
+	// 8.1): the cap never leaves a gap in a member's events. A caller
+	// that selects another checkpoint gets this one's: its kept
+	// checkpoints and retired events first, with its state document, then
+	// each member's events from its line on.
 	type lacking struct {
 		ev   StoredEvent
 		head eventHead
 	}
-	var lacks []lacking
+	other := body.Checkpoint != s.SelectedCheckpoint()
+	if other {
+		ans.State = g.Document
+	}
+	var cps, retired, lacks []lacking
 	for _, ev := range g.Events {
-		if h := headOf(ev); h.seq > body.Have[h.member] {
+		h := headOf(ev)
+		switch line := s.Line(h.member); {
+		case other && h.typ == wire.EventCheckpoint:
+			cps = append(cps, lacking{ev, h})
+		case other && h.seq <= line:
+			retired = append(retired, lacking{ev, h})
+		case other || h.seq > body.Have[h.member]:
 			lacks = append(lacks, lacking{ev, h})
 		}
 	}
-	slices.SortStableFunc(lacks, func(a, b lacking) int { return byMemberSeq(a.head, b.head) })
-	for _, l := range lacks {
+	for _, l := range [][]lacking{cps, retired, lacks} {
+		slices.SortStableFunc(l, func(a, b lacking) int { return byMemberSeq(a.head, b.head) })
+	}
+	for _, l := range slices.Concat(cps, retired, lacks) {
 		if len(ans.Events) == maxSyncEvents {
 			ans.More = true
 			break
@@ -1954,7 +2087,7 @@ func (e *Engine) groupPush(req *request) response {
 	if !ok || !e.on(req.peer, wire.PartGroups) {
 		return refuse(probNotFound)
 	}
-	if _, err := e.receive(req.r.Context(), body.Group, body.Events, body.Mail, req.peer.ID); err != nil {
+	if _, err := e.receive(req.r.Context(), body.Group, body.Events, body.Mail, "", req.peer.ID); err != nil {
 		return refuse(probInternal)
 	}
 	if g.Via == req.peer.ID {

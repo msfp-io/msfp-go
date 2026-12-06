@@ -3,6 +3,35 @@
 ## Unreleased
 
 ### Changed
+- MSFP's proposal 20 (msfp-spec dae2221 and 5b3028d): overflow as a
+  proof, and checkpoints (groups 3.2, 3.7, 8.1).
+  - A member that signs more than 100 events dated in one UTC day (or
+    more than 10 profiles) is out from that day on, as if banned. A
+    copy keeps one event more than the cap, as the proof, so the outcome
+    no longer depends on which events came first.
+  - The per-member cap now counts by `seq` above the retirement line.
+    The group's cap leaves out owner events. Checkpoints, and a member's
+    lowest `left` not yet replayed, count toward no cap; that `left` is
+    never dropped after 30 days.
+  - The owner's server signs a `checkpoint` once it keeps more than
+    50,000 events above the line. It raises the owner with all its
+    events, then the members with the most events, each up to its last
+    event older than 30 days, at most 50 per checkpoint.
+  - A copy replays from the selected checkpoint's state document
+    (`wire.ComputeGroupFrom`; `ComputeGroup` without one). It drops the
+    retired events that "What a copy keeps" doesn't name.
+  - A checkpoint that would be selected waits, outside the list, until
+    its document comes; the copy asks the member that passed it on.
+  - `group-sync` sends `checkpoint` and reads `state`. Served, it answers
+    a caller that selects another checkpoint with this copy's
+    checkpoints, retired events and document, then each member's events
+    from its line on.
+  - Proofs against the owner (two checkpoints at one `ownerSeq`, a line
+    lowered) freeze its owner events, except its checkpoints.
+  - In `wire`: `CheckpointDocument`, `Checkpoints`, `Lines`, `Selected`,
+    `OwnerProofs`, `OverflowDay`, `StateHash`, `CoveredHash`,
+    `ReadStateDocument`, the `Retired` verdict with `EventResult.Standing`,
+    and the vectors' `overflow`, `checkpoint` and `lines` cases.
 - MSFP Media's owner's decisions 14 to 19 of 2026-11-29 (vectors from
   msfp-media 1e50e99): a requested `versionId`, in `play` and in a music
   queue entry, may be any string; one that names none of the copies,
