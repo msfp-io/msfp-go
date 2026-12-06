@@ -138,3 +138,93 @@ func envelopesOf(r *msfp.GroupRecord) []wire.Envelope {
 	}
 	return out
 }
+
+// group-sync goes on from a cursor (MSFP groups section 8.1): a newcomer
+// that takes the checkpoint from the first page still gets the rest of
+// the retired events, and a caller naming another checkpoint gets every
+// event once across the pages.
+func TestGroupSyncCursor(t *testing.T) {
+	ctx := context.Background()
+	clk := newClock(time.Now().Unix())
+	// A alone signs more than a page of owner events (pages of 25 here),
+	// which a copy keeps once retired. B joins after.
+	a := newServer(t, msfp.Config{Name: func() string { return "A" }, Clock: clk})
+	g, err := a.eng.CreateGroup(ctx, "Family", msfp.GroupSettingsDefault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer msfp.SetSyncPageForTest(25)()
+	for i := range 60 {
+		if err := a.eng.SetGroupSettings(ctx, g.ID, fmt.Sprintf("Family %d", i), msfp.GroupSettingsDefault); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clk.Add(31 * 24 * time.Hour)
+	defer msfp.SetCheckpointAboveForTest(10)()
+	b := newServer(t, msfp.Config{Name: func() string { return "B" }, Clock: clk})
+	joinGroup(t, a, b, g.ID)
+	settle(a, b)
+	ra, _ := a.eng.GroupRecordForTest(ctx, g.ID)
+	if ra.Document == "" || len(ra.Events) <= 50 {
+		t.Fatalf("A: document %v, %d events kept", ra.Document != "", len(ra.Events))
+	}
+	ids := func(envs []wire.Envelope) []string {
+		var out []string
+		for _, e := range envs {
+			_, id, _ := wire.CheckEvent(e, g.ID, clk.Now())
+			out = append(out, id)
+		}
+		slices.Sort(out)
+		return out
+	}
+	all := ids(envelopesOf(ra))
+
+	// Pages, by hand: every event once, the state document on the first.
+	onA := peerNamed(t, b, "A")
+	var got []wire.Envelope
+	after, pages := "", 0
+	for {
+		var ans struct {
+			Events []wire.Envelope `json:"events"`
+			State  string          `json:"state"`
+			More   bool            `json:"more"`
+			Next   string          `json:"next"`
+		}
+		req := map[string]any{"group": g.ID, "have": map[string]int64{}, "checkpoint": "another"}
+		if after != "" {
+			req["after"] = after
+		}
+		if status, err := b.eng.CallForTest(ctx, onA.ID, "group-sync", req, &ans); err != nil || status != 200 {
+			t.Fatalf("group-sync: %d %v", status, err)
+		}
+		if (ans.State != "") != (pages == 0) {
+			t.Errorf("page %d: state %v", pages, ans.State != "")
+		}
+		got = append(got, ans.Events...)
+		pages++
+		if !ans.More {
+			break
+		}
+		if ans.Next == "" || pages > 10 {
+			t.Fatalf("page %d: more without next", pages)
+		}
+		after = ans.Next
+	}
+	if pages < 2 || !slices.Equal(ids(got), all) {
+		t.Errorf("%d pages, %d events, want the %d A keeps, once each", pages, len(got), len(all))
+	}
+
+	// B's copy from nothing, by group-sync alone: it takes the checkpoint
+	// from the first page, and still gets the rest.
+	if err := b.eng.EmptyGroupForTest(ctx, g.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.eng.SyncWithForTest(ctx, g.ID, onA.ID); err != nil {
+		t.Fatal(err)
+	}
+	ra, _ = a.eng.GroupRecordForTest(ctx, g.ID)
+	rb, _ := b.eng.GroupRecordForTest(ctx, g.ID)
+	if missing := len(ids(envelopesOf(ra))) - len(ids(envelopesOf(rb))); missing != 0 || rb.Document != ra.Document {
+		t.Errorf("B lacks %d of A's events; same document %v", missing, rb.Document == ra.Document)
+	}
+}

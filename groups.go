@@ -1,12 +1,14 @@
 package msfp
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
 	"math/rand/v2"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1881,7 +1883,13 @@ func (e *Engine) syncGroupsSoon(peer string) {
 
 // syncWith calls group-sync on a peer for a group, keeps what it lacked,
 // and pushes it what it lacks.
+//
+// While the answer says there is more, it goes on from the answer's next,
+// with the request it started with (groups section 8.1): its state may
+// have changed meanwhile (a checkpoint taken from the first page), and
+// the receiver's order must not.
 func (e *Engine) syncWith(ctx context.Context, id string, p *PeerRecord) error {
+	var req groupSyncRequest
 	for range 20 {
 		var have map[string]int64
 		var selected string
@@ -1908,8 +1916,11 @@ func (e *Engine) syncWith(ctx context.Context, id string, p *PeerRecord) error {
 		if err != nil {
 			return err
 		}
+		if req.After == "" {
+			req = groupSyncRequest{Group: id, Have: have, Mail: mailIDs, Checkpoint: selected}
+		}
 		var ans groupSyncAnswer
-		r, err := e.call(ctx, p, callGroupSync, groupSyncRequest{Group: id, Have: have, Mail: mailIDs, Checkpoint: selected}, &ans, true)
+		r, err := e.call(ctx, p, callGroupSync, req, &ans, true)
 		if err != nil {
 			return err
 		}
@@ -1944,8 +1955,14 @@ func (e *Engine) syncWith(ctx context.Context, id string, p *PeerRecord) error {
 			_, _ = e.call(ctx, p, callGroupPush, push, &none, true)
 		}
 		_ = e.updateGroup(ctx, id, func(g *GroupRecord) { g.Synced = e.now() })
+		if ans.More && ans.Next != "" {
+			req.After = ans.Next
+			continue
+		}
 		// Events the caps left out for now (not ready yet) come with the
-		// next call, once what they wait for is kept (section 3.2).
+		// next call, once what they wait for is kept (section 3.2): a new
+		// request, from this copy's state now.
+		req.After = ""
 		if !ans.More && (dropped == 0 || len(ans.Events) == dropped) {
 			return nil
 		}
@@ -1953,11 +1970,51 @@ func (e *Engine) syncWith(ctx context.Context, id string, p *PeerRecord) error {
 	return nil
 }
 
+// syncPage is how many events a group-sync answer carries at most: a
+// variable for the tests.
+var syncPage = maxSyncEvents
+
+// syncPos is an event's place in a group-sync answer's order: its part
+// (0 the checkpoints, 1 the retired events, 2 the others), member, seq
+// and ID. A cursor (groups section 8.1, next) names the last one sent,
+// with the selected checkpoint it was sent under: the receiver keeps
+// nothing between calls.
+type syncPos struct {
+	part   int
+	member string
+	seq    int64
+	id     string
+}
+
+func (a syncPos) cmp(b syncPos) int {
+	return cmp.Or(cmp.Compare(a.part, b.part), strings.Compare(a.member, b.member), cmp.Compare(a.seq, b.seq), strings.Compare(a.id, b.id))
+}
+
+func (a syncPos) cursor(selected string) string {
+	return strconv.Itoa(a.part) + "." + a.member + "." + strconv.FormatInt(a.seq, 10) + "." + a.id + "." + selected
+}
+
+// readCursor reads a cursor this server gave, under the checkpoint it
+// selects now; false when it can't go on from it.
+func readCursor(c, selected string) (syncPos, bool) {
+	f := strings.Split(c, ".")
+	if len(f) != 5 || f[4] != selected {
+		return syncPos{}, false
+	}
+	part, err1 := strconv.Atoi(f[0])
+	seq, err2 := strconv.ParseInt(f[2], 10, 64)
+	if err1 != nil || err2 != nil || part < 0 || part > 2 {
+		return syncPos{}, false
+	}
+	return syncPos{part, f[1], seq, f[3]}, true
+}
+
 type groupSyncRequest struct {
 	Group      string           `json:"group"`
 	Have       map[string]int64 `json:"have"`
 	Mail       []string         `json:"mail,omitempty"`
 	Checkpoint string           `json:"checkpoint,omitempty"`
+	After      string           `json:"after,omitempty"`
 }
 
 type groupSyncAnswer struct {
@@ -1966,6 +2023,7 @@ type groupSyncAnswer struct {
 	Mail   []wire.Envelope  `json:"mail"`
 	Have   map[string]int64 `json:"have"`
 	More   bool             `json:"more"`
+	Next   string           `json:"next,omitempty"`
 }
 
 type groupPushRequest struct {
@@ -2039,33 +2097,39 @@ func (e *Engine) groupSync(req *request) response {
 	// 8.1): the cap never leaves a gap in a member's events. A caller
 	// that selects another checkpoint gets this one's: its kept
 	// checkpoints and retired events first, with its state document, then
-	// each member's events from its line on.
+	// each member's events from its line on. With after, it goes on after
+	// the last event sent, in the same order.
 	type lacking struct {
-		ev   StoredEvent
-		head eventHead
+		ev  StoredEvent
+		pos syncPos
 	}
-	other := body.Checkpoint != s.SelectedCheckpoint()
-	if other {
+	sel := s.SelectedCheckpoint()
+	other := body.Checkpoint != sel
+	after, resume := readCursor(body.After, sel)
+	if other && !resume {
 		ans.State = g.Document
 	}
-	var cps, retired, lacks []lacking
+	var lacks []lacking
 	for _, ev := range g.Events {
 		h := headOf(ev)
+		pos := syncPos{2, h.member, h.seq, storedID(ev)}
 		switch line := s.Line(h.member); {
 		case other && h.typ == wire.EventCheckpoint:
-			cps = append(cps, lacking{ev, h})
+			pos.part = 0
 		case other && h.seq <= line:
-			retired = append(retired, lacking{ev, h})
+			pos.part = 1
 		case other || h.seq > body.Have[h.member]:
-			lacks = append(lacks, lacking{ev, h})
+		default:
+			continue
+		}
+		if !resume || pos.cmp(after) > 0 {
+			lacks = append(lacks, lacking{ev, pos})
 		}
 	}
-	for _, l := range [][]lacking{cps, retired, lacks} {
-		slices.SortStableFunc(l, func(a, b lacking) int { return byMemberSeq(a.head, b.head) })
-	}
-	for _, l := range slices.Concat(cps, retired, lacks) {
-		if len(ans.Events) == maxSyncEvents {
-			ans.More = true
+	slices.SortFunc(lacks, func(a, b lacking) int { return a.pos.cmp(b.pos) })
+	for i, l := range lacks {
+		if len(ans.Events) == syncPage {
+			ans.More, ans.Next = true, lacks[i-1].pos.cursor(sel)
 			break
 		}
 		ans.Events = append(ans.Events, wire.Envelope{Payload: l.ev.Event, Signature: l.ev.Signature})

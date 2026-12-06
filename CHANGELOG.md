@@ -32,6 +32,14 @@
     `OwnerProofs`, `OverflowDay`, `StateHash`, `CoveredHash`,
     `ReadStateDocument`, the `Retired` verdict with `EventResult.Standing`,
     and the vectors' `overflow`, `checkpoint` and `lines` cases.
+- `group-sync` pages with a cursor (msfp-spec a67f31c, decision 13;
+  groups 8.1). An answer with `more` carries `next`. The caller sends it
+  back as `after`, with the same `checkpoint` and `have`, until `more` is
+  false. The state document comes on the first page only. A served
+  `after` that this server can't go on from (its selected checkpoint
+  changed, or the value isn't its own) is answered as if absent. Before,
+  a caller that selected another checkpoint got only the first 500
+  events and missed the rest.
 - MSFP Media's owner's decisions 14 to 19 of 2026-11-29 (vectors from
   msfp-media 1e50e99): a requested `versionId`, in `play` and in a music
   queue entry, may be any string; one that names none of the copies,

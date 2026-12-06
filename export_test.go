@@ -92,6 +92,20 @@ func (e *Engine) SeedGroupForTest(ctx context.Context, id string) error {
 	})
 }
 
+// EmptyGroupForTest drops every event of this server's copy of a group,
+// and its state document, and keeps the rest (its keys among them).
+func (e *Engine) EmptyGroupForTest(ctx context.Context, id string) error {
+	return e.cfg.Store.Update(ctx, func(tx Tx) error {
+		gt := tx.(GroupsTx)
+		g, err := gt.Group(id)
+		if err != nil {
+			return err
+		}
+		g.Events, g.Held, g.Waiting, g.Document, g.Synced = nil, nil, nil, "", time.Time{}
+		return gt.PutGroup(*g)
+	})
+}
+
 // ReceiveForTest is receive: events as a member passes them on.
 func (e *Engine) ReceiveForTest(ctx context.Context, id string, events []wire.Envelope) error {
 	_, err := e.receive(ctx, id, events, nil, "", "")
@@ -186,4 +200,22 @@ func SetCheckpointAboveForTest(n int) func() {
 	old := checkpointAbove
 	checkpointAbove = n
 	return func() { checkpointAbove = old }
+}
+
+// SetSyncPageForTest sets how many events a group-sync answer carries at
+// most, until the function it gives is called.
+func SetSyncPageForTest(n int) func() {
+	old := syncPage
+	syncPage = n
+	return func() { syncPage = old }
+}
+
+// SyncWithForTest runs group-sync for a group with peer id, page after
+// page, as the engine's rounds do.
+func (e *Engine) SyncWithForTest(ctx context.Context, group, id string) error {
+	p, err := e.peerRecord(ctx, id)
+	if err != nil {
+		return err
+	}
+	return e.syncWith(ctx, group, p)
 }
