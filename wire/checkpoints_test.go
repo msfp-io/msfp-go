@@ -49,6 +49,13 @@ type checkpointVectors struct {
 			IDs  []string `json:"ids"`
 		} `json:"proofs"`
 	} `json:"lines"`
+	WrongDocument []struct {
+		Name        string        `json:"name"`
+		Checkpoints []vectorEvent `json:"checkpoints"`
+		Document    string        `json:"document"`
+		Events      []vectorEvent `json:"events"`
+		Wrong       bool          `json:"wrong"`
+	} `json:"wrongDocument"`
 }
 
 func readCheckpointVectors(t *testing.T) (checkpointVectors, []Envelope) {
@@ -205,4 +212,72 @@ func TestCheckpointVector(t *testing.T) {
 	// Without the document, the checkpoint changes nothing.
 	plain, _ := ComputeGroupFrom(v.Group, envs, nil)
 	same("members without the document", slices.Sorted(maps.Keys(plain.Members)), slices.Sorted(maps.Keys(full.Members)))
+}
+
+// The vectors' wrong documents: the first checkpoint's covered events,
+// replayed from founded, give its own document and not a renamed one. The
+// copy holds nothing else: the events carry their keys.
+func TestWrongDocumentVectors(t *testing.T) {
+	v, _ := readCheckpointVectors(t)
+	if len(v.WrongDocument) == 0 {
+		t.Fatal("no wrongDocument cases")
+	}
+	for _, c := range v.WrongDocument {
+		var covered []Envelope
+		for _, e := range c.Events {
+			covered = append(covered, e.env())
+		}
+		var from *Envelope
+		if len(c.Checkpoints) > 1 {
+			e := c.Checkpoints[1].env()
+			from = &e
+		}
+		wrong, err := WrongDocument(v.Group, nil, c.Checkpoints[0].env(), []byte(c.Document), from, nil, covered)
+		if err != nil || wrong != c.Wrong {
+			t.Errorf("%s: wrong %v (%v), want %v", c.Name, wrong, err, c.Wrong)
+		}
+	}
+}
+
+// A checkpoint's document counts proofs among its own events only (groups
+// section 3.7, "Making one"): B overflows the day after its watermark,
+// which takes it out of the state, not out of the document; and the
+// covered events replayed alone give that document.
+func TestCheckpointDocumentOwnProofsOnly(t *testing.T) {
+	a, b := NewKey(), NewKey()
+	am, bm := Encode64(a.Public()), Encode64(b.Public())
+	day := int64(1800000000) - int64(1800000000)%86400
+	founded, g, _ := SignEvent(a, Event{Type: EventFounded, Signer: am, Member: am, Seq: 1, Date: day, OwnerSeq: 1, Name: "F", Nonce: "AAAAAAAAAAAAAAAAAAAAAA"})
+	joined, _, _ := SignEvent(a, Event{Group: g, Type: EventJoined, Signer: am, Member: am, Seq: 2, Date: day, OwnerSeq: 2, NewMember: bm, Name: "B"})
+	envs := []Envelope{founded, joined}
+	for i := range int64(MaxEventsPerDay + 3) {
+		date := day + 3600 // B's first two events, on the first day
+		if i >= 2 {
+			date = day + 86400 + i // the rest the next day: one too many
+		}
+		typ := EventProfile
+		if i >= 2 {
+			typ = "note" // not one of this version's types: kept, and counted toward its day
+		}
+		env, _, _ := SignEvent(b, Event{Group: g, Type: typ, Signer: bm, Member: bm, Seq: i + 1, Date: date, Name: "B"})
+		envs = append(envs, env)
+	}
+	full, _ := ComputeGroup(g, envs)
+	if !slices.Contains(full.Excluded, bm) {
+		t.Fatal("the events don't prove B's overflow")
+	}
+	wm := map[string]int64{am: 2, bm: 2}
+	doc, covered, err := CheckpointDocument(g, envs, nil, wm, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, _ := ReadStateDocument(doc)
+	if len(d.Out) != 0 {
+		t.Errorf("the document puts %v out, from events above its watermarks", d.Out)
+	}
+	cp, _, _ := SignEvent(a, Event{Group: g, Type: EventCheckpoint, Signer: am, Member: am, Seq: 3, Date: day + 2*86400, OwnerSeq: 3,
+		Watermarks: wm, State: StateHash(doc), Covered: covered})
+	if wrong, err := WrongDocument(g, envs, cp, doc, nil, nil, envs[:4]); err != nil || wrong {
+		t.Errorf("the covered events give another document: %v %v", wrong, err)
+	}
 }

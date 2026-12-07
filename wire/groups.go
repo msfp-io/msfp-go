@@ -118,6 +118,7 @@ type Event struct {
 	Watermarks map[string]int64 `json:"watermarks,omitempty"`
 	State      string           `json:"state,omitempty"`
 	Covered    string           `json:"covered,omitempty"`
+	From       string           `json:"from,omitempty"` // the checkpoint it started from; "": founded
 }
 
 // SignEvent signs an event's payload with key, and gives its envelope and

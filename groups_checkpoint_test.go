@@ -2,8 +2,10 @@ package msfp_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -104,6 +106,9 @@ func TestGroupCheckpoint(t *testing.T) {
 		if retired < 20 {
 			t.Errorf("%s: %d events retired", name, retired)
 		}
+		if r.Wrong != nil {
+			t.Errorf("%s holds a wrong-document proof of an honest checkpoint", name)
+		}
 		if v, _ := c.eng.Group(ctx, g.ID); v.Name != "Family, summed up" || len(v.Members) != 3 {
 			t.Errorf("%s: %q with %d members", name, v.Name, len(v.Members))
 		}
@@ -121,12 +126,41 @@ func TestGroupCheckpoint(t *testing.T) {
 			t.Errorf("%s: %q after the checkpoint", []string{"B", "N"}[i], v.Name)
 		}
 	}
+	// A later checkpoint starts from the one selected before, which its
+	// from names (A makes several here, in the background):
+	// the copies replay its covered events from the first document, and
+	// find nothing wrong.
+	for i := range 20 {
+		if err := a.eng.SetGroupSettings(ctx, g.ID, fmt.Sprintf("Family again %d", i), msfp.GroupSettingsDefault); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settle(a, b, n)
+	clk.Add(31 * 24 * time.Hour)
+	if err := a.eng.SetGroupSettings(ctx, g.ID, "Family, summed up twice", msfp.GroupSettingsDefault); err != nil {
+		t.Fatal(err)
+	}
+	settle(a, b, n)
+	ra, _ := a.eng.GroupRecordForTest(ctx, g.ID)
+	sel, _ := wire.Selected(wire.Checkpoints(g.ID, envelopesOf(ra)))
+	if sel.From == "" || sel.From == sel.ID {
+		t.Fatalf("the selected checkpoint's from is %q", sel.From)
+	}
+	for i, c := range []*server{a, b, n} {
+		r, _ := c.eng.GroupRecordForTest(ctx, g.ID)
+		if r.Wrong != nil {
+			t.Errorf("%s holds a wrong-document proof of the second checkpoint", []string{"A", "B", "N"}[i])
+		}
+		if v, _ := c.eng.Group(ctx, g.ID); v.Name != "Family, summed up twice" {
+			t.Errorf("%s: %q after the second checkpoint", []string{"A", "B", "N"}[i], v.Name)
+		}
+	}
 	// A newcomer's copy, from nothing: group-sync gives it the checkpoint
 	// and its document, and the same state.
 	c := newServer(t, msfp.Config{Name: func() string { return "C" }, Clock: clk})
 	joinGroup(t, a, c, g.ID)
 	settle(a, b, n, c)
-	if v, _ := c.eng.Group(ctx, g.ID); v.Name != "Family, after" || len(v.Members) != 4 {
+	if v, _ := c.eng.Group(ctx, g.ID); v.Name != "Family, summed up twice" || len(v.Members) != 4 {
 		t.Errorf("C: %q with %d members", v.Name, len(v.Members))
 	}
 }
@@ -226,5 +260,77 @@ func TestGroupSyncCursor(t *testing.T) {
 	rb, _ := b.eng.GroupRecordForTest(ctx, g.ID)
 	if missing := len(ids(envelopesOf(ra))) - len(ids(envelopesOf(rb))); missing != 0 || rb.Document != ra.Document {
 		t.Errorf("B lacks %d of A's events; same document %v", missing, rb.Document == ra.Document)
+	}
+}
+
+// A checkpoint over a wrong document (groups section 3.7): B, which holds
+// every event it covers, finds it and names it; N fetches it from B with
+// group-proof and checks it. Both freeze the owner: its later events
+// don't count.
+func TestGroupWrongDocument(t *testing.T) {
+	ctx := context.Background()
+	clk := newClock(time.Now().Unix())
+	a, b, n, g := trio(t, msfp.Config{Clock: clk}, msfp.Config{Clock: clk}, msfp.Config{Clock: clk}, msfp.GroupSettingsDefault)
+	for i := range 5 {
+		if err := a.eng.SetGroupSettings(ctx, g.ID, fmt.Sprintf("Family %d", i), msfp.GroupSettingsDefault); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settle(a, b, n)
+	clk.Add(31 * 24 * time.Hour)
+
+	// A sums its own events up, then signs over a document renamed.
+	ra, _ := a.eng.GroupRecordForTest(ctx, g.ID)
+	envs := envelopesOf(ra)
+	s, _ := wire.ComputeGroupFrom(g.ID, envs, nil)
+	me := wire.Encode64(a.eng.PublicKeyForTest())
+	wm := map[string]int64{me: s.Highest(me)}
+	doc, covered, err := wire.CheckpointDocument(g.ID, envs, nil, wm, s.OwnerSeq+1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := []byte(strings.Replace(string(doc), `"name":"Family 4"`, `"name":"Family, as A alone says"`, 1))
+	if string(bad) == string(doc) {
+		t.Fatalf("no name to change in %s", doc)
+	}
+	cp := a.eng.SignGroupEventForTest(g.ID, wire.Event{Type: wire.EventCheckpoint, Seq: s.Highest(me) + 1, Date: clk.Now().Unix(),
+		OwnerSeq: s.OwnerSeq + 1, Watermarks: wm, State: wire.StateHash(bad), Covered: covered})
+	// The honest document makes no proof.
+	if wrong, err := wire.WrongDocument(g.ID, envs, a.eng.SignGroupEventForTest(g.ID, wire.Event{Type: wire.EventCheckpoint,
+		Seq: s.Highest(me) + 1, Date: clk.Now().Unix(), OwnerSeq: s.OwnerSeq + 1, Watermarks: wm, State: wire.StateHash(doc),
+		Covered: covered}), doc, nil, nil, envs); err == nil && wrong {
+		t.Error("the honest document is wrong")
+	}
+
+	if err := b.eng.ReceiveWithStateForTest(ctx, g.ID, []wire.Envelope{cp}, bad); err != nil {
+		t.Fatal(err)
+	}
+	settle(a, b, n)
+	for i, c := range []*server{b, n} {
+		r, _ := c.eng.GroupRecordForTest(ctx, g.ID)
+		if r.Wrong == nil {
+			t.Fatalf("%s holds no proof", []string{"B", "N"}[i])
+		}
+		if r.Wrong.OwnerSeq != s.OwnerSeq+1 || len(r.Wrong.Events) == 0 {
+			t.Errorf("%s: proof at ownerSeq %d with %d events", []string{"B", "N"}[i], r.Wrong.OwnerSeq, len(r.Wrong.Events))
+		}
+	}
+	// Frozen everywhere: A's copy took the proof too, and refuses its own
+	// owner event; one signed by hand counts on no copy.
+	if r, _ := a.eng.GroupRecordForTest(ctx, g.ID); r.Wrong == nil {
+		t.Error("A holds no proof")
+	}
+	if err := a.eng.SetGroupSettings(ctx, g.ID, "Family, after", msfp.GroupSettingsDefault); !errors.Is(err, msfp.ErrNoRight) {
+		t.Errorf("A renames a group it is frozen in: %v", err)
+	}
+	after := a.eng.SignGroupEventForTest(g.ID, wire.Event{Type: wire.EventSettings, Seq: s.Highest(me) + 2, Date: clk.Now().Unix(),
+		OwnerSeq: s.OwnerSeq + 2, Name: "Family, after"})
+	for i, c := range []*server{b, n} {
+		if err := c.eng.ReceiveForTest(ctx, g.ID, []wire.Envelope{after}); err != nil {
+			t.Fatal(err)
+		}
+		if v, _ := c.eng.Group(ctx, g.ID); v.Name == "Family, after" {
+			t.Errorf("%s: the frozen owner renamed the group", []string{"B", "N"}[i])
+		}
 	}
 }

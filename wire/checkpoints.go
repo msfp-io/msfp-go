@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"reflect"
 	"slices"
 	"sort"
 	"strconv"
@@ -72,6 +73,8 @@ type Checkpoint struct {
 	OwnerSeq   int64
 	State      string
 	Watermarks map[string]int64
+	From       string // the checkpoint it started from; "": founded
+	Covered    string
 }
 
 // better says whether a is selected before b: the highest ownerSeq, then
@@ -147,7 +150,7 @@ func checkpointsOf(events []*kept, keys map[string]map[string]bool) []Checkpoint
 				wm[m] = v
 			}
 		}
-		out = append(out, Checkpoint{ID: k.id, OwnerSeq: ev.OwnerSeq, State: ev.State, Watermarks: wm})
+		out = append(out, Checkpoint{ID: k.id, OwnerSeq: ev.OwnerSeq, State: ev.State, Watermarks: wm, From: ev.From, Covered: ev.Covered})
 	}
 	return out
 }
@@ -226,7 +229,7 @@ func CheckpointOf(e Envelope) (Checkpoint, bool) {
 	if err != nil || ev.Type != EventCheckpoint || ev.Watermarks == nil {
 		return Checkpoint{}, false
 	}
-	return Checkpoint{ID: id, OwnerSeq: ev.OwnerSeq, State: ev.State, Watermarks: ev.Watermarks}, true
+	return Checkpoint{ID: id, OwnerSeq: ev.OwnerSeq, State: ev.State, Watermarks: ev.Watermarks, From: ev.From, Covered: ev.Covered}, true
 }
 
 // Checkpoints are the checkpoints among envelopes that the owner at their
@@ -482,12 +485,28 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 // the document. Without the selected checkpoint's document, the replay
 // starts from founded and every event counts as before a checkpoint.
 func ComputeGroupFrom(group string, envs []Envelope, doc []byte) (*GroupState, map[string]EventResult) {
-	return computeGroup(group, envs, doc, nil)
+	return computeGroup(group, envs, doc, replayOpts{})
 }
 
-// computeGroup replays, with upTo, each member's events only up to its
-// seq there (or its line): a checkpoint's replay.
-func computeGroup(group string, envs []Envelope, doc []byte, upTo map[string]int64) (*GroupState, map[string]EventResult) {
+// ComputeGroupFrozen is ComputeGroupFrom with the owner also frozen from
+// ownerSeq frozen on (0: by the checkpoints' proofs only): a wrong
+// document the copy holds (groups section 3.7).
+func ComputeGroupFrozen(group string, envs []Envelope, doc []byte, frozen int64) (*GroupState, map[string]EventResult) {
+	return computeGroup(group, envs, doc, replayOpts{frozen: frozen})
+}
+
+// replayOpts are what a replay may add: upTo replays each member's events
+// only up to its seq there (or its line), a checkpoint's replay, whose
+// proofs and caps of a day count its own events only (groups section 3.7,
+// "Making one"); floor raises the lines (a wrong document's check: the
+// from document's seqs); frozen freezes the owner from that ownerSeq on.
+type replayOpts struct {
+	upTo, floor map[string]int64
+	frozen      int64
+}
+
+func computeGroup(group string, envs []Envelope, doc []byte, o replayOpts) (*GroupState, map[string]EventResult) {
+	upTo, floor := o.upTo, o.floor
 	events := readKept(group, envs)
 	// Only events signed with one of their member's keys are kept (section
 	// 3.2, item 4): the others are forged, set aside before the cap, the
@@ -503,16 +522,18 @@ func computeGroup(group string, envs []Envelope, doc []byte, upTo map[string]int
 		}
 	}
 	events = ours
-	capRank := joinedRanks(events)
 
 	cps := checkpointsOf(events, keys)
 	var base *baseline
 	if sel, ok := Selected(cps); ok && doc != nil && StateHash(doc) == sel.State {
 		if d, err := ReadStateDocument(doc); err == nil && d.Group == group && d.OwnerSeq == sel.OwnerSeq {
 			base = &baseline{doc: d, lines: Lines(cps), sel: sel.ID}
+			for m, l := range floor {
+				base.lines[m] = max(base.lines[m], l)
+			}
 		}
 	}
-	rules := replayRules{base: base, overflow: map[string]int64{}}
+	rules := replayRules{base: base, overflow: map[string]int64{}, frozen: o.frozen}
 	live := events
 	if upTo != nil {
 		live = nil
@@ -538,6 +559,14 @@ func computeGroup(group string, envs []Envelope, doc []byte, upTo map[string]int
 			}
 		}
 	}
+	// A checkpoint's replay counts its own events only toward the caps of
+	// a day and the proofs: never a retired one, nor one above its
+	// watermarks (groups section 3.7, "Making one").
+	proofEvents := events
+	if upTo != nil {
+		proofEvents = live
+	}
+	capRank := joinedRanks(proofEvents)
 	// Overflow counts events under their member's key in force, not taken
 	// away by a revoked: the replay's keys say which, so the replay starts
 	// again with the overflow they give, as with the cuts.
@@ -547,7 +576,7 @@ func computeGroup(group string, envs []Envelope, doc []byte, upTo map[string]int
 	for range 8 {
 		var next cuts
 		s, results, next = replay(live, c, capRank, rules)
-		over := overflowDays(events, s.inForce)
+		over := overflowDays(proofEvents, s.inForce)
 		if next.equal(c) && maps.Equal(over, rules.overflow) {
 			break
 		}
@@ -570,7 +599,9 @@ func computeGroup(group string, envs []Envelope, doc []byte, upTo map[string]int
 		for key, l := range bySeq {
 			if len(l) > 1 {
 				twice[key] = true
-				s.exclude(l[0].ev.Member, "equivocation")
+				if upTo == nil {
+					s.exclude(l[0].ev.Member, "equivocation")
+				}
 			}
 		}
 		lineDay := map[string]int64{}
@@ -725,7 +756,7 @@ func CheckpointDocument(group string, envs []Envelope, doc []byte, watermarks ma
 			return nil, "", errors.New("msfp: a watermark at or below its member's line")
 		}
 	}
-	s, results := computeGroup(group, envs, doc, watermarks)
+	s, results := computeGroup(group, envs, doc, replayOpts{upTo: watermarks})
 	var ids []*kept
 	for id, r := range results {
 		w, raised := watermarks[r.Event.Member]
@@ -760,3 +791,96 @@ func (s *GroupState) Line(member string) int64 { return s.lines[member] }
 // SelectedCheckpoint is the ID of the checkpoint the replay started from;
 // "" for none.
 func (s *GroupState) SelectedCheckpoint() string { return s.selected }
+
+// WrongDocument checks a proof of a wrong document against the owner
+// (groups section 3.7): cp and its state document doc; from, the
+// checkpoint cp's from names, and its document fromDoc (nil: cp has no
+// from, it started from founded); covered, the envelopes cp's covered
+// names. own are the copy's own events: it reads the members' keys there,
+// and its events at or below their member's seq in the from document.
+// true: the replay of the covered events alone, from fromDoc, doesn't
+// give doc, or one of them is out of cp's range: the owner misbehaved. An
+// error: these make no proof to check (a hash that isn't cp's, an event
+// whose signature the copy can't check yet).
+func WrongDocument(group string, own []Envelope, cp Envelope, doc []byte, from *Envelope, fromDoc []byte, covered []Envelope) (bool, error) {
+	ev, _, _, err := readEnvelope(cp)
+	c, ok := CheckpointOf(cp)
+	if err != nil || !ok || ev.Group != group {
+		return false, errors.New("not a checkpoint of the group")
+	}
+	if StateHash(doc) != c.State {
+		return false, errors.New("the document isn't the checkpoint's")
+	}
+	if _, err := ReadStateDocument(doc); err != nil {
+		return false, errors.New("the checkpoint's document can't be read: " + err.Error())
+	}
+	floor := map[string]int64{}
+	var envs []Envelope
+	switch {
+	case c.From == "" && from == nil:
+		fromDoc = nil
+	case c.From != "" && from != nil:
+		f, ok := CheckpointOf(*from)
+		if !ok || f.ID != c.From || StateHash(fromDoc) != f.State {
+			return false, errors.New("the from checkpoint or its document isn't the one the checkpoint names")
+		}
+		d, err := ReadStateDocument(fromDoc)
+		if err != nil || d.Group != group || d.OwnerSeq != f.OwnerSeq {
+			return false, errors.New("the from document can't be read")
+		}
+		for _, m := range d.Members {
+			floor[m.ID] = m.Seq
+		}
+		for m, w := range f.Watermarks {
+			floor[m] = max(floor[m], w)
+		}
+		envs = append(envs, *from)
+	default:
+		return false, errors.New("the from checkpoint isn't the one the checkpoint names")
+	}
+	evs := readKept(group, covered)
+	if len(evs) != len(covered) {
+		return false, errors.New("an event covered twice, of another group, or not well formed")
+	}
+	slices.SortFunc(evs, func(x, y *kept) int {
+		return cmp.Or(strings.Compare(x.ev.Member, y.ev.Member), cmp.Compare(x.ev.Seq, y.ev.Seq), strings.Compare(x.id, y.id))
+	})
+	ids := make([]string, len(evs))
+	for i, k := range evs {
+		ids[i] = k.id
+	}
+	if CoveredHash(ids) != c.Covered {
+		return false, errors.New("the events aren't those the checkpoint covers")
+	}
+	// The copy's events at or below the from document's seqs: the keys,
+	// and what the replay from that document reads of the members.
+	for _, e := range own {
+		k, _, _, err := readEnvelope(e)
+		if err == nil && k.Type != EventCheckpoint && k.Seq <= floor[k.Member] {
+			envs = append(envs, e)
+		}
+	}
+	keys := memberKeys(append(readKept(group, envs), evs...))
+	for _, k := range evs {
+		if !keys[k.ev.Member][k.ev.Signer] {
+			return false, errors.New("an event signed with a key the copy doesn't hold yet")
+		}
+	}
+	for _, k := range evs {
+		w, raised := c.Watermarks[k.ev.Member]
+		if !raised || k.ev.Seq > w || k.ev.Seq <= floor[k.ev.Member] {
+			return true, nil
+		}
+	}
+	s, _ := computeGroup(group, append(envs, covered...), fromDoc, replayOpts{upTo: c.Watermarks, floor: floor})
+	got, err := s.Document(c.OwnerSeq)
+	if err != nil {
+		return true, nil // over 512 KiB: no document of theirs
+	}
+	a, errA := ReadStateDocument(got)
+	b, errB := ReadStateDocument(doc)
+	if errA != nil || errB != nil {
+		return true, nil
+	}
+	return !reflect.DeepEqual(a, b), nil
+}

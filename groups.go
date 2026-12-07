@@ -1,6 +1,7 @@
 package msfp
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -138,7 +139,7 @@ func groupsTx(tx Tx) (GroupsTx, error) {
 // stateOf is the state a group's kept events give (groups section 3.5),
 // whatever order they came in: computed once while they are the same.
 func (e *Engine) stateOf(g *GroupRecord) *wire.GroupState {
-	s, _ := e.compute(g.ID, envelopes(g.Events, g.Held), docOf(g))
+	s, _ := e.compute(g.ID, envelopes(g.Events, g.Held), docOf(g), frozenOf(g))
 	return s
 }
 
@@ -364,7 +365,7 @@ func (e *Engine) sign(g *GroupRecord, s *wire.GroupState, ev wire.Event) (Stored
 	if ev.Type == wire.EventFounded {
 		group = id
 	}
-	next, results := e.compute(group, append(envelopes(g.Events, g.Held), env), docOf(g))
+	next, results := e.compute(group, append(envelopes(g.Events, g.Held), env), docOf(g), frozenOf(g))
 	if r := results[id]; r.Verdict != wire.Counted {
 		return StoredEvent{}, ErrNoRight.with(errors.New(r.Reason))
 	}
@@ -1205,6 +1206,7 @@ func (e *Engine) receive(ctx context.Context, id string, events []wire.Envelope,
 		// account (groups section 3.7), and asks the member that passed it
 		// on.
 		doc := docOf(g)
+		oldDoc := doc
 		var given []byte
 		if b, ok := wire.Decode64(state, -1); ok && state != "" && len(b) <= wire.MaxStateDocument {
 			given = b
@@ -1240,6 +1242,21 @@ func (e *Engine) receive(ctx context.Context, id string, events []wire.Envelope,
 		if doc != nil {
 			g.Document = wire.Encode64(doc)
 		}
+		// A checkpoint selected now, whose covered events and starting
+		// document the copy holds: a wrong document is a proof against the
+		// owner, kept and named (groups section 3.7).
+		if doc != nil && !bytes.Equal(doc, oldDoc) {
+			pool := slices.Clone(kept)
+			for _, c := range fresh {
+				pool = append(pool, c.ev)
+			}
+			if p := findWrong(id, pool, oldDoc, doc); p != nil && (g.Wrong == nil || p.OwnerSeq < g.Wrong.OwnerSeq) {
+				g.Wrong = p
+				effects = append(effects, func() {
+					e.background(func(ctx context.Context) { e.announceProof(ctx, id, "") })
+				})
+			}
+		}
 		if waits && state == "" && from != "" {
 			effects = append(effects, func() {
 				e.background(func(ctx context.Context) {
@@ -1255,7 +1272,7 @@ func (e *Engine) receive(ctx context.Context, id string, events []wire.Envelope,
 		for _, c := range fresh {
 			all = append(all, c.ev)
 		}
-		s, results := e.compute(id, envelopes(all), doc)
+		s, results := e.compute(id, envelopes(all), doc, frozenOf(g))
 		lowLeft := lowestLefts(results)
 		counts := newEventCounts(kept, s)
 		var added []StoredEvent
@@ -1272,7 +1289,7 @@ func (e *Engine) receive(ctx context.Context, id string, events []wire.Envelope,
 			added = append(added, c.ev)
 		}
 		if dropped > 0 {
-			s, results = e.compute(id, envelopes(kept, added), doc)
+			s, results = e.compute(id, envelopes(kept, added), doc, frozenOf(g))
 			lowLeft = lowestLefts(results)
 		}
 		// Events not ready: at most so many per member and per group, those
@@ -1326,7 +1343,7 @@ func (e *Engine) receive(ctx context.Context, id string, events []wire.Envelope,
 		}
 		if len(g.Events) != len(kept)+len(added) {
 			// Some left out after all: the state of what is kept.
-			s, _ = e.compute(id, envelopes(g.Events), doc)
+			s, _ = e.compute(id, envelopes(g.Events), doc, frozenOf(g))
 		}
 		senders := mailSenders(g.Mail)
 		for _, env := range mail {
@@ -1931,6 +1948,9 @@ func (e *Engine) syncWith(ctx context.Context, id string, p *PeerRecord) error {
 		if err != nil {
 			return err
 		}
+		if len(ans.Proofs) > 0 && len(ans.Proofs) <= 16 {
+			e.fetchProofs(ctx, id, p, ans.Proofs)
+		}
 		// What it lacks: pushed back.
 		var push groupPushRequest
 		push.Group = id
@@ -2024,12 +2044,14 @@ type groupSyncAnswer struct {
 	Have   map[string]int64 `json:"have"`
 	More   bool             `json:"more"`
 	Next   string           `json:"next,omitempty"`
+	Proofs []string         `json:"proofs,omitempty"`
 }
 
 type groupPushRequest struct {
 	Group  string          `json:"group"`
 	Events []wire.Envelope `json:"events,omitempty"`
 	Mail   []wire.Envelope `json:"mail,omitempty"`
+	Proofs []string        `json:"proofs,omitempty"`
 }
 
 type groupPairRequest struct {
@@ -2092,7 +2114,7 @@ func (e *Engine) groupSync(req *request) response {
 		return refuse(probNotFound)
 	}
 	s := e.stateOf(g)
-	ans := groupSyncAnswer{Events: []wire.Envelope{}, Mail: []wire.Envelope{}, Have: s.Have()}
+	ans := groupSyncAnswer{Events: []wire.Envelope{}, Mail: []wire.Envelope{}, Have: s.Have(), Proofs: proofIDs(g)}
 	// What the caller lacks, by member then seq, before the cap (section
 	// 8.1): the cap never leaves a gap in a member's events. A caller
 	// that selects another checkpoint gets this one's: its kept
@@ -2144,7 +2166,7 @@ func (e *Engine) groupSync(req *request) response {
 
 func (e *Engine) groupPush(req *request) response {
 	var body groupPushRequest
-	if wire.DecodeJSON(req.body, &body) != nil || len(body.Events) > maxSyncEvents || len(body.Mail) > maxPushMail {
+	if wire.DecodeJSON(req.body, &body) != nil || len(body.Events) > maxSyncEvents || len(body.Mail) > maxPushMail || len(body.Proofs) > 16 {
 		return refuse(probInvalid)
 	}
 	g, ok := e.coMember(req, body.Group)
@@ -2153,6 +2175,10 @@ func (e *Engine) groupPush(req *request) response {
 	}
 	if _, err := e.receive(req.r.Context(), body.Group, body.Events, body.Mail, "", req.peer.ID); err != nil {
 		return refuse(probInternal)
+	}
+	if len(body.Proofs) > 0 {
+		peer, named := *req.peer, slices.Clone(body.Proofs)
+		e.background(func(ctx context.Context) { e.fetchProofs(ctx, body.Group, &peer, named) })
 	}
 	if g.Via == req.peer.ID {
 		// Pushed by the maker this member used a code with: its yes

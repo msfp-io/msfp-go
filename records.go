@@ -224,7 +224,10 @@ type GroupRecord struct {
 	// selected, kept aside until their document comes.
 	Document string        `json:"document,omitempty"`
 	Waiting  []StoredEvent `json:"waiting,omitempty"`
-	Mail     []StoredMail  `json:"mail,omitempty"`
+	// Wrong is the proof of a wrong document this copy holds, the lowest
+	// ownerSeq's: the owner is frozen from it on (groups section 3.7).
+	Wrong *WrongProof  `json:"wrong,omitempty"`
+	Mail  []StoredMail `json:"mail,omitempty"`
 	// MailKey is this server's X25519 private key for the group's mail,
 	// sealed ("msfp group mail key").
 	MailKey []byte `json:"mailKey"`

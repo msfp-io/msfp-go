@@ -116,10 +116,11 @@ var calls = map[string]func(*Engine, *request) response{
 	callPreviews:  (*Engine).previews,
 	callLyrics:    (*Engine).lyrics,
 
-	callGroupSync: (*Engine).groupSync,
-	callGroupPush: (*Engine).groupPush,
-	callGroupPair: (*Engine).groupPairServed,
-	callGroupJoin: (*Engine).groupJoin,
+	callGroupSync:  (*Engine).groupSync,
+	callGroupPush:  (*Engine).groupPush,
+	callGroupPair:  (*Engine).groupPairServed,
+	callGroupJoin:  (*Engine).groupJoin,
+	callGroupProof: (*Engine).groupProof,
 }
 
 func (e *Engine) serveFederation(w http.ResponseWriter, r *http.Request) {

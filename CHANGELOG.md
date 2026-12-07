@@ -40,6 +40,27 @@
   changed, or the value isn't its own) is answered as if absent. Before,
   a caller that selected another checkpoint got only the first 500
   events and missed the rest.
+- A wrong document proves the owner misbehaved, and any copy can check it
+  (msfp-spec efb38d0 and 2cc4330, decisions 14 to 17; groups 3.7, 6,
+  8.5).
+  - A `checkpoint` names the one it started from in `from`.
+  - Its document counts proofs and the caps of a day among its own events
+    only: an overflow above the watermarks takes its member out in the
+    replays that follow, not in the document. No retired event counts in
+    it.
+  - A copy that selects a checkpoint while still holding every event it
+    covers, and the document it started from, replays them. When that
+    doesn't give the checkpoint's document, it keeps the proof (the
+    group record's new `wrong`) and freezes the owner from that
+    `ownerSeq` on.
+  - It names the proof in `proofs`, in `group-sync` answers and in a
+    `group-push` to its paired members. A member that lacks it fetches it
+    with the new `group-proof` call (the checkpoints and documents first,
+    then the covered events, 500 a page with a cursor), checks it, keeps
+    it and names it in turn. A copy keeps one, the lowest `ownerSeq`.
+  - In `wire`: `Event.From`, `Checkpoint.From` and `Covered`,
+    `WrongDocument`, `ComputeGroupFrozen`, and the vectors'
+    `wrongDocument` cases.
 - MSFP Media's owner's decisions 14 to 19 of 2026-11-29 (vectors from
   msfp-media 1e50e99): a requested `versionId`, in `play` and in a music
   queue entry, may be any string; one that names none of the copies,

@@ -112,6 +112,13 @@ func (e *Engine) ReceiveForTest(ctx context.Context, id string, events []wire.En
 	return err
 }
 
+// ReceiveWithStateForTest is receive with the state document a
+// group-sync answer carried.
+func (e *Engine) ReceiveWithStateForTest(ctx context.Context, id string, events []wire.Envelope, state []byte) error {
+	_, err := e.receive(ctx, id, events, nil, wire.Encode64(state), "")
+	return err
+}
+
 // ReceiveMailForTest is receive with mail, as a member passes it on.
 func (e *Engine) ReceiveMailForTest(ctx context.Context, id string, mail []wire.Envelope) error {
 	_, err := e.receive(ctx, id, nil, mail, "", "")

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -67,17 +68,20 @@ func eventsKey(envs []wire.Envelope) [32]byte {
 // compute is wire.ComputeGroup for a group's envelopes, kept while they
 // are the same. The state it gives is a copy the caller may replace
 // (sign does); its maps and results are shared, and only read.
-func (e *Engine) compute(id string, envs []wire.Envelope, doc []byte) (*wire.GroupState, map[string]wire.EventResult) {
+func (e *Engine) compute(id string, envs []wire.Envelope, doc []byte, frozen int64) (*wire.GroupState, map[string]wire.EventResult) {
 	key := eventsKey(envs)
 	if doc != nil {
 		key = sha256.Sum256(append(key[:], doc...))
+	}
+	if frozen > 0 {
+		key = sha256.Sum256(append(key[:], strconv.FormatInt(frozen, 10)...))
 	}
 	e.groupStates.mu.Lock()
 	c := e.groupStates.by[id]
 	e.groupStates.mu.Unlock()
 	if c == nil || c.key != key {
 		computes.Add(1)
-		s, results := wire.ComputeGroupFrom(id, envs, doc)
+		s, results := wire.ComputeGroupFrozen(id, envs, doc, frozen)
 		c = &groupComputed{key: key, state: s, results: results, keys: map[string]bool{}}
 		for _, m := range s.Members {
 			c.keys[m.Key] = true

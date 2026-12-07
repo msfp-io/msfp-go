@@ -46,7 +46,7 @@ func lowestLefts(results map[string]wire.EventResult) map[string]string {
 
 // aboveLine counts a group's events kept above the line.
 func (e *Engine) aboveLine(g *GroupRecord) int {
-	_, results := e.compute(g.ID, envelopes(g.Events, g.Held), docOf(g))
+	_, results := e.compute(g.ID, envelopes(g.Events, g.Held), docOf(g), frozenOf(g))
 	n := 0
 	for _, r := range results {
 		if r.Verdict != wire.Retired && r.Verdict != wire.Forged {
@@ -136,7 +136,7 @@ func (e *Engine) checkpoint(ctx context.Context, id string) error {
 		}
 		doc := docOf(g)
 		envs := envelopes(g.Events, g.Held)
-		s, results := e.compute(id, envs, doc)
+		s, results := e.compute(id, envs, doc, frozenOf(g))
 		if s.Owner != g.Me {
 			return ErrNoRight
 		}
@@ -155,12 +155,12 @@ func (e *Engine) checkpoint(ctx context.Context, id string) error {
 			}
 			ev := wire.Event{Group: id, Type: wire.EventCheckpoint, Signer: wire.Encode64(e.current().Public()), Member: g.Me,
 				Seq: s.Highest(g.Me) + 1, Date: max(e.now().Unix(), s.LastDate(g.Me)), OwnerSeq: s.OwnerSeq + 1,
-				Watermarks: wm, State: wire.StateHash(state), Covered: covered}
+				Watermarks: wm, State: wire.StateHash(state), Covered: covered, From: s.SelectedCheckpoint()}
 			env, eid, err := wire.SignEvent(e.current(), ev)
 			if err != nil {
 				continue // over 4,096 bytes: fewer members
 			}
-			next, res := e.compute(id, append(slices.Clone(envs), env), state)
+			next, res := e.compute(id, append(slices.Clone(envs), env), state, frozenOf(g))
 			if r := res[eid]; r.Verdict != wire.Counted || next.SelectedCheckpoint() != eid {
 				return ErrNoRight.with(errors.New("the checkpoint doesn't count: " + r.Reason))
 			}
