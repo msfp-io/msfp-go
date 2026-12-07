@@ -842,6 +842,16 @@ func WrongDocument(group string, own []Envelope, cp Envelope, doc []byte, from *
 	if len(evs) != len(covered) {
 		return false, errors.New("an event covered twice, of another group, or not well formed")
 	}
+	// The owner's: signed by the owner at its ownerSeq with one of its
+	// keys, as the copy's events and those covered say. Any member can sign
+	// a checkpoint; only the owner's prove anything against it.
+	ownerCP := false
+	for _, x := range Checkpoints(group, append(slices.Concat(own, covered), cp)) {
+		ownerCP = ownerCP || x.ID == c.ID
+	}
+	if !ownerCP {
+		return false, errors.New("not a checkpoint the owner signed")
+	}
 	slices.SortFunc(evs, func(x, y *kept) int {
 		return cmp.Or(strings.Compare(x.ev.Member, y.ev.Member), cmp.Compare(x.ev.Seq, y.ev.Seq), strings.Compare(x.id, y.id))
 	})

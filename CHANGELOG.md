@@ -58,6 +58,9 @@
     with the new `group-proof` call (the checkpoints and documents first,
     then the covered events, 500 a page with a cursor), checks it, keeps
     it and names it in turn. A copy keeps one, the lowest `ownerSeq`.
+    Only a checkpoint the owner signed at its `ownerSeq` proves
+    anything: a fetched proof about another's is dropped (before, any
+    member could sign one over a wrong document and freeze the owner).
   - In `wire`: `Event.From`, `Checkpoint.From` and `Covered`,
     `WrongDocument`, `ComputeGroupFrozen`, and the vectors'
     `wrongDocument` cases.
