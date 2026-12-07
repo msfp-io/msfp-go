@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -148,13 +149,61 @@ func readEnvelope(e Envelope) (Event, []byte, string, error) {
 	if err := DecodeJSON(b, &ev); err != nil {
 		return Event{}, nil, "", errors.New("not an event")
 	}
-	key, ok := Decode64(ev.Signer, 32)
-	sig, ok2 := Decode64(e.Signature, 64)
-	if !ok || !ok2 || !ValidKey(key) || !verify(key, append([]byte(groupEventLabel), b...), sig) {
+	id := sha256.Sum256(b)
+	sig, ok := Decode64(e.Signature, 64)
+	if !ok {
 		return Event{}, nil, "", errors.New("the signature doesn't verify under signer")
 	}
-	id := sha256.Sum256(b)
+	seen := sha256.Sum256(append(id[:], sig...))
+	if !verifiedEvents.has(seen) {
+		key, ok := Decode64(ev.Signer, 32)
+		if !ok || !ValidKey(key) || !verify(key, append([]byte(groupEventLabel), b...), sig) {
+			return Event{}, nil, "", errors.New("the signature doesn't verify under signer")
+		}
+		verifiedEvents.add(seen)
+	}
 	return ev, b, Encode64(id[:]), nil
+}
+
+// verifiedEvents remembers the group events whose signature verified, by
+// a hash of their ID and signature: a group's whole list is read again on
+// every change, and a signature verifies the same each time. Two
+// generations of at most maxVerifiedEvents each: when the newer is full
+// it becomes the older, and what is read again moves back to the newer,
+// so that the cache stays bounded and keeps what is in use.
+var verifiedEvents = &seenSet{cur: map[[32]byte]struct{}{}}
+
+const maxVerifiedEvents = 1 << 18
+
+type seenSet struct {
+	sync.Mutex
+	cur, old map[[32]byte]struct{}
+}
+
+func (c *seenSet) has(k [32]byte) bool {
+	c.Lock()
+	defer c.Unlock()
+	if _, ok := c.cur[k]; ok {
+		return true
+	}
+	if _, ok := c.old[k]; ok {
+		c.put(k)
+		return true
+	}
+	return false
+}
+
+func (c *seenSet) add(k [32]byte) {
+	c.Lock()
+	defer c.Unlock()
+	c.put(k)
+}
+
+func (c *seenSet) put(k [32]byte) {
+	if len(c.cur) >= maxVerifiedEvents {
+		c.old, c.cur = c.cur, map[[32]byte]struct{}{}
+	}
+	c.cur[k] = struct{}{}
 }
 
 // ---- the state (groups section 3.5) -----------------------------------------

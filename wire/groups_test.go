@@ -355,3 +355,22 @@ func TestGroupJoinedUnderAnyKey(t *testing.T) {
 		}
 	}
 }
+
+// A verified event is remembered by its ID and signature together: the
+// same payload with another signature is checked again, and refused.
+func TestGroupVerifiedEventsCache(t *testing.T) {
+	a, other := NewKey(), NewKey()
+	me := Encode64(a.Public())
+	good, _, _ := SignEvent(a, Event{Type: EventFounded, Signer: me, Member: me, Seq: 1, Date: 1800000000, OwnerSeq: 1, Name: "F", Nonce: "AAAAAAAAAAAAAAAAAAAAAA"})
+	if _, _, _, err := readEnvelope(good); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := readEnvelope(good); err != nil {
+		t.Fatal("refused the second time:", err)
+	}
+	b, _ := Decode64(good.Payload, -1)
+	forged := Envelope{Payload: good.Payload, Signature: Encode64(other.sign(append([]byte(groupEventLabel), b...)))}
+	if _, _, _, err := readEnvelope(forged); err == nil {
+		t.Error("another key's signature on a verified payload verifies")
+	}
+}
