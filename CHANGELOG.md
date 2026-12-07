@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Changed
+- A group's replay no longer grows with the square of its list: an
+  event waiting for `founded`, its member's previous `seq` or its
+  member's `joined` is set aside until that is replayed, instead of being
+  tried again after each event. Same order, same results (89 s to 18 s for 50,000 events, 6.4 s to 4.1 s for 10,000;
+  what is left is mostly checking signatures).
 - A ban raises its target in a checkpoint (msfp-spec 2847f33, groups
   3.7, decision 18). A raised member's `banned` or `admin` with `on`
   false raises its target up to its `lastSeq`, its last 30 days

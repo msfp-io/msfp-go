@@ -1,6 +1,7 @@
 package wire
 
 import (
+	"container/heap"
 	"crypto/ecdh"
 	"crypto/hpke"
 	"crypto/sha256"
@@ -433,19 +434,75 @@ func replay(events []*kept, c cuts, capRank map[string]int, rules replayRules) (
 		bySeq[key] = append(bySeq[key], k)
 	}
 	results := map[string]EventResult{}
+	// The events are in ID order, and each round replays the lowest ready
+	// one. One that waits for founded, for its member's previous seq or
+	// for its member's joined is set aside until that is replayed: nothing
+	// else makes it ready, and nothing before those checks in step can
+	// change meanwhile. The others still waiting are tried again each
+	// round. Before, each round tried every event again from the first,
+	// a cost in the square of the list.
+	tried := make([]int, len(events)) // again each round, in order
+	for i := range tried {
+		tried[i] = i
+	}
+	var woken intHeap // set aside, now ready to try
+	var forFounded []int
+	forSeq := map[memberSeq][]int{}
+	forJoined := map[string][]int{}
 	for final := false; ; {
 		progressed := false
-		for _, k := range events {
-			if k.done {
-				continue
+		var again []int
+		j := 0
+		for j < len(tried) || woken.Len() > 0 {
+			var i int
+			if woken.Len() > 0 && (j == len(tried) || woken[0] < tried[j]) {
+				i = heap.Pop(&woken).(int)
+			} else {
+				i, j = tried[j], j+1
 			}
+			k := events[i]
+			before := s.seq[k.ev.Member]
 			v, reason := s.step(k, bySeq, final)
-			if v == Pending || v == failing {
+			switch v {
+			case waitFounded:
+				forFounded = append(forFounded, i)
+				continue
+			case waitSeq:
+				key := memberSeq{k.ev.Member, k.ev.Seq}
+				forSeq[key] = append(forSeq[key], i)
+				continue
+			case waitJoined:
+				forJoined[k.ev.Member] = append(forJoined[k.ev.Member], i)
+				continue
+			case Pending, failing:
+				again = append(again, i)
 				continue
 			}
 			final = false
 			k.done, progressed = true, true
 			results[k.id] = EventResult{Event: k.ev, Verdict: v, Reason: reason}
+			// What this replay makes ready.
+			if s.ID != "" {
+				for _, w := range forFounded {
+					heap.Push(&woken, w)
+				}
+				forFounded = nil
+			}
+			for q := before + 2; q <= s.seq[k.ev.Member]+1; q++ {
+				key := memberSeq{k.ev.Member, q}
+				for _, w := range forSeq[key] {
+					heap.Push(&woken, w)
+				}
+				delete(forSeq, key)
+			}
+			for _, m := range []string{k.ev.Member, k.ev.NewMember} {
+				if l, ok := forJoined[m]; ok && s.everMember[m] {
+					for _, w := range l {
+						heap.Push(&woken, w)
+					}
+					delete(forJoined, m)
+				}
+			}
 			if v == Counted {
 				switch ev := k.ev; ev.Type {
 				case EventBanned:
@@ -464,6 +521,7 @@ func replay(events []*kept, c cuts, capRank map[string]int, rules replayRules) (
 			}
 			break // again from the lowest ID
 		}
+		tried = append(again, tried[j:]...)
 		if !progressed {
 			if final {
 				break
@@ -567,6 +625,34 @@ func memberKeys(events []*kept) map[string]map[string]bool {
 // waits while other events can count, and is refused only when none can.
 const failing Verdict = -1
 
+// waitFounded, waitSeq and waitJoined are Pending, for an event that waits
+// for founded, for its member's event at its seq - 1, or for its member's
+// joined: what replay sets it aside for.
+const (
+	waitFounded Verdict = -2 - iota
+	waitSeq
+	waitJoined
+)
+
+type memberSeq struct {
+	member string
+	seq    int64
+}
+
+// intHeap is a min-heap of event positions, for container/heap.
+type intHeap []int
+
+func (h intHeap) Len() int           { return len(h) }
+func (h intHeap) Less(i, j int) bool { return h[i] < h[j] }
+func (h intHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *intHeap) Push(x any)        { *h = append(*h, x.(int)) }
+func (h *intHeap) Pop() any {
+	old := *h
+	x := old[len(old)-1]
+	*h = old[:len(old)-1]
+	return x
+}
+
 // step replays one event: Pending when it isn't ready yet; failing when
 // its rules don't hold now (with final, Refused instead).
 func (s *GroupState) step(k *kept, bySeq map[string][]*kept, final bool) (Verdict, string) {
@@ -587,10 +673,10 @@ func (s *GroupState) step(k *kept, bySeq map[string][]*kept, final bool) (Verdic
 		return Counted, ""
 	}
 	if s.ID == "" {
-		return Pending, ""
+		return waitFounded, ""
 	}
 	if ev.Seq > s.seq[ev.Member]+1 {
-		return Pending, ""
+		return waitSeq, ""
 	}
 	if !s.signedByMember(ev) {
 		return Forged, "not signed by its member's key in force at its seq"
@@ -601,7 +687,7 @@ func (s *GroupState) step(k *kept, bySeq map[string][]*kept, final bool) (Verdic
 		return Refused, "equivocation: two events with one seq"
 	}
 	if !s.everMember[ev.Member] {
-		return Pending, "" // its joined hasn't counted yet
+		return waitJoined, "" // its joined hasn't counted yet
 	}
 	if ev.Type == EventCheckpoint && id == s.selected {
 		// The checkpoint the replay starts from: it changes nothing.
