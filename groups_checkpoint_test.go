@@ -295,11 +295,20 @@ func TestGroupWrongDocument(t *testing.T) {
 	}
 	cp := a.eng.SignGroupEventForTest(g.ID, wire.Event{Type: wire.EventCheckpoint, Seq: s.Highest(me) + 1, Date: clk.Now().Unix(),
 		OwnerSeq: s.OwnerSeq + 1, Watermarks: wm, State: wire.StateHash(bad), Covered: covered})
-	// The honest document makes no proof.
+	// The honest document makes no proof; the renamed one does.
+	var mine []wire.Envelope // what it covers: A's events
+	for _, e := range envs {
+		if ev, _, err := wire.CheckEvent(e, g.ID, clk.Now()); err == nil && ev.Member == me {
+			mine = append(mine, e)
+		}
+	}
 	if wrong, err := wire.WrongDocument(g.ID, envs, a.eng.SignGroupEventForTest(g.ID, wire.Event{Type: wire.EventCheckpoint,
 		Seq: s.Highest(me) + 1, Date: clk.Now().Unix(), OwnerSeq: s.OwnerSeq + 1, Watermarks: wm, State: wire.StateHash(doc),
-		Covered: covered}), doc, nil, nil, envs); err == nil && wrong {
-		t.Error("the honest document is wrong")
+		Covered: covered}), doc, nil, nil, mine); err != nil || wrong {
+		t.Errorf("the honest document: wrong %v, %v", wrong, err)
+	}
+	if wrong, err := wire.WrongDocument(g.ID, envs, cp, bad, nil, nil, mine); err != nil || !wrong {
+		t.Errorf("the renamed document: wrong %v, %v", wrong, err)
 	}
 
 	if err := b.eng.ReceiveWithStateForTest(ctx, g.ID, []wire.Envelope{cp}, bad); err != nil {
