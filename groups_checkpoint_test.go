@@ -165,6 +165,56 @@ func TestGroupCheckpoint(t *testing.T) {
 	}
 }
 
+// A recent ban of the owner's doesn't hold its checkpoint up (MSFP groups
+// section 3.7, decision 18): its target is raised up to the ban's lastSeq,
+// its last 30 days included, so that the ban is replayed in the document.
+func TestGroupCheckpointRecentBan(t *testing.T) {
+	ctx := context.Background()
+	clk := newClock(time.Now().Unix())
+	a, b, n, g := trio(t, msfp.Config{Clock: clk}, msfp.Config{Clock: clk}, msfp.Config{Clock: clk}, msfp.GroupSettingsDefault)
+	for i := range 20 {
+		if err := a.eng.SetGroupSettings(ctx, g.ID, fmt.Sprintf("Family %d", i), msfp.GroupSettingsDefault); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settle(a, b, n)
+	clk.Add(31 * 24 * time.Hour)
+	gb, _ := b.eng.Group(ctx, g.ID)
+	bID := memberNamed(gb, "B")
+	s, _ := wire.ComputeGroup(g.ID, b.eng.GroupEnvelopesForTest(ctx, g.ID))
+	var notes []wire.Envelope
+	for i := range int64(2) {
+		notes = append(notes, b.eng.SignGroupEventForTest(g.ID, wire.Event{Type: "x-note", Seq: s.Highest(bID) + 1 + i, Date: clk.Now().Unix()}))
+	}
+	for _, c := range []*server{a, n} {
+		if err := c.eng.ReceiveForTest(ctx, g.ID, notes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer msfp.SetCheckpointAboveForTest(10)()
+	if err := a.eng.Ban(ctx, g.ID, bID, ""); err != nil {
+		t.Fatal(err)
+	}
+	settle(a, n)
+	ra, _ := a.eng.GroupRecordForTest(ctx, g.ID)
+	sel, ok := wire.Selected(wire.Checkpoints(g.ID, envelopesOf(ra)))
+	if !ok {
+		t.Fatal("no checkpoint after a recent ban")
+	}
+	if sel.Watermarks[bID] != s.Highest(bID)+2 {
+		t.Errorf("B raised up to %d, want the ban's lastSeq %d", sel.Watermarks[bID], s.Highest(bID)+2)
+	}
+	for i, c := range []*server{a, n} {
+		r, _ := c.eng.GroupRecordForTest(ctx, g.ID)
+		if r.Wrong != nil {
+			t.Errorf("%s holds a wrong-document proof", []string{"A", "N"}[i])
+		}
+		if v, _ := c.eng.Group(ctx, g.ID); len(v.Members) != 2 {
+			t.Errorf("%s: %d members after the ban", []string{"A", "N"}[i], len(v.Members))
+		}
+	}
+}
+
 func envelopesOf(r *msfp.GroupRecord) []wire.Envelope {
 	var out []wire.Envelope
 	for _, ev := range append(slices.Clone(r.Events), r.Held...) {

@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Changed
+- A ban raises its target in a checkpoint (msfp-spec 2847f33, groups
+  3.7, decision 18). A raised member's `banned` or `admin` with `on`
+  false raises its target up to its `lastSeq`, its last 30 days
+  included, and the target comes first in the checkpoint. Before, a
+  recent ban of the owner's held its checkpoints up for 30 days.
 - MSFP's proposal 20 (msfp-spec dae2221 and 5b3028d): overflow as a
   proof, and checkpoints (groups 3.2, 3.7, 8.1).
   - A member that signs more than 100 events dated in one UTC day (or

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -57,12 +58,16 @@ func (e *Engine) aboveLine(g *GroupRecord) int {
 }
 
 // checkpointMarks are the watermarks of this server's next checkpoint,
-// the members in the order they are raised: the owner first, with all
-// its events (its checkpoint takes the next ownerSeq, so its document has
+// the members in the order they are raised: the owner first (after the
+// targets it needs, below), with all its events (its checkpoint takes the next ownerSeq, so its document has
 // every owner event before it), then the members with the most events
 // above their line. A member's watermark is its last seq before a gap,
 // an event not replayed, two at one seq, or one dated within the last 30
-// days. None when the owner's events aren't all replayed.
+// days; a ban or an admin's removal below a watermark raises its target up
+// to its lastSeq, its last 30 days included, and the target comes before
+// it in the order (groups section 3.7, decision 18): it is ready only
+// once those events are replayed. None when the owner's events aren't all
+// replayed.
 func checkpointMarks(s *wire.GroupState, results map[string]wire.EventResult, now time.Time) ([]string, map[string]int64) {
 	bySeq := map[string]map[int64][]wire.EventResult{}
 	for _, r := range results {
@@ -90,21 +95,88 @@ func checkpointMarks(s *wire.GroupState, results map[string]wire.EventResult, no
 			marks[m] = w
 		}
 	}
+	// reaches says whether a member's events above its line up to seq are
+	// all there, one at each seq, and replayed.
+	reaches := func(m string, seq int64) bool {
+		for q := s.Line(m) + 1; q <= seq; q++ {
+			if l := bySeq[m][q]; len(l) != 1 || l[0].Verdict != wire.Counted && l[0].Verdict != wire.Refused {
+				return false
+			}
+		}
+		return true
+	}
+	// needs are, per raised member, the targets its cuts below its mark
+	// raise; a target that can't be raised lowers the member's mark below
+	// the cut, and caps it there for good (so that this ends).
+	needs := map[string][]string{}
+	capped := map[string]int64{}
+	for changed := true; changed; {
+		changed = false
+		clear(needs)
+		for _, m := range slices.Sorted(maps.Keys(marks)) {
+			for q := s.Line(m) + 1; q <= marks[m]; q++ {
+				ev := bySeq[m][q][0].Event
+				if !isCut(ev) || ev.Target == m {
+					continue
+				}
+				if l := *ev.LastSeq; l > max(marks[ev.Target], s.Line(ev.Target)) {
+					changed = true
+					if c, ok := capped[ev.Target]; (!ok || l <= c) && reaches(ev.Target, l) {
+						marks[ev.Target] = l
+					} else if marks[m], capped[m] = q-1, q-1; marks[m] <= s.Line(m) {
+						delete(marks, m)
+					}
+					break
+				}
+				if *ev.LastSeq > s.Line(ev.Target) {
+					needs[m] = append(needs[m], ev.Target)
+				}
+			}
+			if changed {
+				break
+			}
+		}
+	}
 	if s.Highest(s.Owner) > max(marks[s.Owner], s.Line(s.Owner)) {
 		return nil, nil
 	}
-	order := make([]string, 0, len(marks))
+	byRank := make([]string, 0, len(marks))
 	for m := range marks {
-		order = append(order, m)
+		byRank = append(byRank, m)
 	}
-	slices.SortFunc(order, func(a, b string) int {
+	slices.SortFunc(byRank, func(a, b string) int {
 		return cmp.Or(cmp.Compare(b2i(b == s.Owner), b2i(a == s.Owner)),
 			cmp.Compare(marks[b]-s.Line(b), marks[a]-s.Line(a)), strings.Compare(a, b))
 	})
+	// Each member after the targets it needs: a first part of the order
+	// is a checkpoint whose cuts are all ready.
+	order := make([]string, 0, len(marks))
+	seen := map[string]bool{}
+	var visit func(m string)
+	visit = func(m string) {
+		if seen[m] {
+			return
+		}
+		seen[m] = true
+		for _, t := range needs[m] {
+			visit(t)
+		}
+		order = append(order, m)
+	}
+	for _, m := range byRank {
+		visit(m)
+	}
 	if len(order) > checkpointMembers {
 		order = order[:checkpointMembers]
 	}
 	return order, marks
+}
+
+// isCut says whether an event takes away its target's events after its
+// lastSeq, and waits for them: a ban or an admin's removal (groups section
+// 3.5).
+func isCut(ev wire.Event) bool {
+	return ev.LastSeq != nil && (ev.Type == wire.EventBanned || ev.Type == wire.EventAdmin && ev.On != nil && !*ev.On)
 }
 
 func b2i(b bool) int {
