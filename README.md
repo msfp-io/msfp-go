@@ -288,6 +288,16 @@ group is one choice for the whole group: `GroupShows` lists each
 member's libraries and `SetGroupShows` hides some. In the example:
 `individual <id>`, `end-individual <id>` and `block <id>`.
 
+On main, not released yet (MSFP's proposal 20): a member that signs
+more than 100 events in one UTC day, or more than 10 profiles, is out
+from that day on, and a copy keeps the extra event as the proof. Once
+the owner's server keeps more than 50,000 events, it signs a
+`checkpoint`, and copies replay from the selected checkpoint's state
+document (`wire.ComputeGroupFrom`) instead of from the first event.
+`group-sync` carries the checkpoint and its document and pages with a
+cursor. A checkpoint whose document is wrong proves that the owner
+misbehaved, and any copy can check it.
+
 ## Versions
 
 The module follows [semantic versioning](https://semver.org). Its version
