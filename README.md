@@ -18,7 +18,8 @@ storage, catalog, playback and media through a few interfaces; it writes
 none of the protocol itself.
 
 - The protocol: [msfp-io/msfp-spec](https://github.com/msfp-io/msfp-spec),
-  version 0 as revised by proposals 16, 17 and 19, still a draft until
+  version 0 as revised by proposals 16, 17 and 19 (on main, not released
+  yet: 20 too), still a draft until
   version 1 ([spec/v0](https://github.com/msfp-io/msfp-spec/tree/main/spec/v0)).
   v0.8.0 and later speak the revised draft; v0.7.1 and before speak the
   draft before it, and servers on the two don't pair.
@@ -49,7 +50,7 @@ none of the protocol itself.
 | `github.com/msfp-io/msfp-go/describe` | a media file to a copy (`wire.Copy`) with ffprobe: media type sniffed, codec records, codecs strings, colour, tracks, chapters |
 | `github.com/msfp-io/msfp-go/store/jsonfile` | a ready store: the engine's records in JSON files, sealed with a key file |
 | `github.com/msfp-io/msfp-go/store/memory` | a ready store in memory, for tests |
-| `examples/share-folder` | a whole host in about 1,000 lines |
+| `examples/share-folder` | a whole host in about 1,200 lines |
 
 The only dependency beyond the standard library is
 [filippo.io/edwards25519](https://pkg.go.dev/filippo.io/edwards25519).
@@ -57,7 +58,7 @@ The only dependency beyond the standard library is
 ## Install
 
 ```sh
-go get github.com/msfp-io/msfp-go@v0.8.0
+go get github.com/msfp-io/msfp-go@v0.12.0
 ```
 
 It needs the Go version in [go.mod](go.mod) or later.
@@ -259,7 +260,8 @@ local addresses otherwise). Then:
    `resume <playback>` say the viewer paused or resumed, and `stop
    <playback>` ends it. Until then the example reports the playback to
    the first every minute, as a host must: a peer ends a playback it
-   hears nothing of for 2 minutes;
+   hears nothing of for twice the `progressSeconds` its answer gave
+   (60 by default);
 5. `limits <id> 2 1 1 3 8000 2` in the first allows the second 2
    streams, 1 transcode, 1 download at once, 3 a day at 8,000 kbit/s,
    and 2 scans a day; `download <id> <key>` in the second then prints the
@@ -288,16 +290,20 @@ member's libraries and `SetGroupShows` hides some. In the example:
 
 ## Versions
 
-The module follows [semantic versioning](https://semver.org). Its
-major.minor version is shared with the other MSFP engine,
-[msfp-dotnet](https://github.com/msfp-io/msfp-dotnet): msfp-go 0.8.x and
-msfp-dotnet 0.8.x-preview follow the same API design (the spec's api/). Patch versions are each library's own.
+The module follows [semantic versioning](https://semver.org). Its version
+numbers are its own: the other MSFP engine,
+[msfp-dotnet](https://github.com/msfp-io/msfp-dotnet), follows the same
+API design (the spec's api/) and changes with it, but its minor has been
+one behind since v0.9.0, which has no .NET release: msfp-dotnet
+0.11.x-preview is msfp-go 0.12.x. Each changelog says what its release
+matches.
 
 The module's version is separate from the protocol's: from v0.4.0 it
 speaks MSFP version 0, groups included; v0.3.0 and before speak the
 same protocol numbered 1, and the two don't talk. From v0.8.0 it
 speaks version 0 as revised (proposals 16 and 17), which doesn't talk with v0.7.1
-and before either. Before 1.0, the API may change between minor versions.
+and before either; from v0.10.0, as revised by proposal 19 too (with MSFP
+Media), which doesn't talk with v0.9.0 on every point. Before 1.0, the API may change between minor versions.
 
 ## Testing
 
