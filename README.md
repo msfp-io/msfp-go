@@ -18,8 +18,8 @@ storage, catalog, playback and media through a few interfaces; it writes
 none of the protocol itself.
 
 - The protocol: [msfp-io/msfp-spec](https://github.com/msfp-io/msfp-spec),
-  version 0 as revised by proposals 16, 17 and 19 (on main, not released
-  yet: 20 too), still a draft until
+  version 0 as revised by proposals 16, 17, 19 and 20 (from
+  v0.13.0), still a draft until
   version 1 ([spec/v0](https://github.com/msfp-io/msfp-spec/tree/main/spec/v0)).
   v0.8.0 and later speak the revised draft; v0.7.1 and before speak the
   draft before it, and servers on the two don't pair.
@@ -58,7 +58,7 @@ The only dependency beyond the standard library is
 ## Install
 
 ```sh
-go get github.com/msfp-io/msfp-go@v0.12.0
+go get github.com/msfp-io/msfp-go@v0.13.0
 ```
 
 It needs the Go version in [go.mod](go.mod) or later.
@@ -288,7 +288,7 @@ group is one choice for the whole group: `GroupShows` lists each
 member's libraries and `SetGroupShows` hides some. In the example:
 `individual <id>`, `end-individual <id>` and `block <id>`.
 
-On main, not released yet (MSFP's proposal 20): a member that signs
+From v0.13.0 (MSFP's proposal 20): a member that signs
 more than 100 events in one UTC day, or more than 10 profiles, is out
 from that day on, and a copy keeps the extra event as the proof. Once
 the owner's server keeps more than 50,000 events, it signs a
@@ -305,8 +305,8 @@ numbers are its own: the other MSFP engine,
 [msfp-dotnet](https://github.com/msfp-io/msfp-dotnet), follows the same
 API design (the spec's api/) and changes with it, but its minor has been
 one behind since v0.9.0, which has no .NET release: msfp-dotnet
-0.11.x-preview is msfp-go 0.12.x. Each changelog says what its release
-matches.
+0.11.x-preview is msfp-go 0.12.x, and 0.12.x-preview is 0.13.x. Each
+changelog says what its release matches.
 
 The module's version is separate from the protocol's: from v0.4.0 it
 speaks MSFP version 0, groups included; v0.3.0 and before speak the

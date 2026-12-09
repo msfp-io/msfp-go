@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.13.0 (2026-12-09): overflow as a proof, checkpoints, faster groups
 
 ### Changed
 - A group event's signature is verified once: a bounded cache remembers
