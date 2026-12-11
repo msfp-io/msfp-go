@@ -600,7 +600,7 @@ func (e *Engine) play(req *request) response {
 	// 6 and 7. The bitrate cap (0: none), and the deliveries MSFP itself
 	// refuses, or what is served: the baseline's streams left unchanged
 	// when within it, the targets left out the baseline's.
-	kbps := in.BitrateCap(e.cfg.MaxBitrateKbps, generous(p).BitrateKbps)
+	kbps := in.BitrateCap(int(e.maxKbps.Load()), generous(p).BitrateKbps)
 	served, err := wire.Serve(in, chosen.copy, audio, kbps, e.cfg.Encoders)
 	if err != nil {
 		return refusalOf(err)

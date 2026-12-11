@@ -20,6 +20,8 @@ import (
 // plugs in through Config. One engine per server, for the life of the
 // process; it is safe to use from many goroutines at once.
 type Engine struct {
+	// maxKbps is Config.MaxBitrateKbps, or SetMaxBitrate's since.
+	maxKbps atomic.Int64
 	// bgActive counts the background work running (for the tests, which
 	// wait for it without racing new work on the WaitGroup).
 	bgActive atomic.Int64
@@ -154,6 +156,7 @@ func Open(ctx context.Context, cfg Config) (*Engine, error) {
 		return nil, ErrInvalidAddress.with(fmt.Errorf("Config.Prefix %q: %w", cfg.Prefix, err))
 	}
 	e := &Engine{cfg: cfg, log: cfg.Logger, configured: cfg.Address, parts: servedParts(cfg.Parts), started: cfg.Clock.Now().UTC()}
+	e.maxKbps.Store(int64(max(cfg.MaxBitrateKbps, 0)))
 	if e.cfg.Name == nil {
 		e.cfg.Name = func() string { return wire.Host(e.named(e.address())) }
 	}

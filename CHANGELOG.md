@@ -8,6 +8,9 @@
   swapped in at the path between the check and the probe was probed
   instead). The file is read from its start whatever its offset; `Probe`
   reads its head that way too.
+- `Engine.SetMaxBitrate`: this server's own cap on what peers play here
+  (`Config.MaxBitrateKbps`) changed while the engine runs; it was read
+  at start only.
 
 ### Changed
 - `Engine.ConfirmRotation(ctx, id, fingerprint)` takes the fingerprint

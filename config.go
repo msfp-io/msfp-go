@@ -114,7 +114,7 @@ type Config struct {
 	// default.
 	SheetEncoder SheetEncoder
 	// MaxBitrateKbps is this server's own cap on what peers play here; 0,
-	// by default, for none.
+	// by default, for none. Engine.SetMaxBitrate changes it.
 	MaxBitrateKbps int
 	// Encoders are what Playback makes (MSFP Media playing 2.7): the
 	// codecs it encodes, registry tokens (h264, hevc, av1; aac, ac3, eac3,

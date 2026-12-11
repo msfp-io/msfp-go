@@ -1015,3 +1015,19 @@ func TestCapForPlayOnly(t *testing.T) {
 		t.Errorf("the caps handed to Start: %+v", h.started)
 	}
 }
+
+// The server's own cap changed while it runs (SetMaxBitrate) holds the
+// plays started from then on.
+func TestMaxBitrateChanged(t *testing.T) {
+	ctx := context.Background()
+	h := filmHost()
+	s := newSharing(t, h, msfp.Config{}, msfp.Config{})
+	s.a.eng.SetMaxBitrate(5000)
+	if _, err := s.b.eng.Play(ctx, s.onB.ID, msfp.PlayRequest{Title: "movie/tmdb/949", VersionID: copyID(t, s, "movie/tmdb/949", 1),
+		MaxBitrateKbps: 12345}); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.started) != 1 || h.started[0].MaxBitrateKbps != 5000 {
+		t.Errorf("A started %+v", h.started)
+	}
+}

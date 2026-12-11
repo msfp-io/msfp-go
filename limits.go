@@ -293,3 +293,10 @@ func backoff(n int) time.Duration {
 	d = min(d, wire.MaxRetryAfter*time.Second)
 	return min(time.Duration(float64(d)*(0.75+rand.Float64()/2)), wire.MaxRetryAfter*time.Second)
 }
+
+// SetMaxBitrate changes this server's own cap on what peers play here
+// (Config.MaxBitrateKbps; 0 for none, below 0 taken as 0): plays started
+// from then on are held to it.
+func (e *Engine) SetMaxBitrate(kbps int) {
+	e.maxKbps.Store(int64(max(kbps, 0)))
+}
