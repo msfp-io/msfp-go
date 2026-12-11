@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.14.0 (2026-12-11): confirmed rotations name their key, files probed as opened, ID3 sniffing
 
 ### Added
 - `describe.Prober.ProbeFile` and `ReadFramesFile`: a probe of a file the
