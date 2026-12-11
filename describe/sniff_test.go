@@ -2,6 +2,7 @@ package describe
 
 import (
 	"bytes"
+	"slices"
 	"testing"
 )
 
@@ -69,6 +70,8 @@ func TestSniff(t *testing.T) {
 		"mp3":             {mp3(), "audio/mpeg"},
 		"mp3, id3":        {append([]byte("ID3\x04\x00\x00\x00\x00\x00\x00"), mp3()...), "audio/mpeg"},
 		"aac, id3":        {append([]byte("ID3\x04\x00\x00\x00\x00\x00\x00"), adts()...), "audio/aac"},
+		"id3, ffconcat":   {append([]byte("ID3\x04\x00\x00\x00\x00\x00\x00"), "ffconcat version 1.0\nfile 9\n"...), ""},
+		"id3, past head":  {[]byte("ID3\x04\x00\x00\x00\x01\x00\x00"), ""},
 		"adts":            {adts(), "audio/aac"},
 		"one mp3 header":  {[]byte{0xff, 0xfb, 0x90, 0x00, 1, 2, 3}, ""},
 		"hls":             {[]byte("#EXTM3U\n#EXT-X-ENDLIST\n"), ""},
@@ -83,6 +86,32 @@ func TestSniff(t *testing.T) {
 		}
 		if got != "" && Demuxer(got) == "" {
 			t.Errorf("%s: no demuxer for %q", name, got)
+		}
+	}
+}
+
+// A tag longer than the head is read past: MP3 frames after it are
+// MP3, anything else nothing.
+func TestAfterID3(t *testing.T) {
+	tag := append([]byte("ID3\x04\x00\x00\x00\x00\x01\x00"), make([]byte, 128)...) // 128 bytes of tag
+	mp3 := make([]byte, 417*2+4)                                                   // MPEG-1 layer III, 128 kbit/s, 44.1 kHz: 417-byte frames
+	for _, i := range []int{0, 417} {
+		copy(mp3[i:], []byte{0xff, 0xfb, 0x90, 0x00})
+	}
+	for name, c := range map[string]struct {
+		after []byte
+		want  string
+	}{
+		"mp3":      {mp3, "audio/mpeg"},
+		"ffconcat": {[]byte("ffconcat version 1.0\nfile 9\n"), ""},
+	} {
+		file := append(slices.Clone(tag), c.after...)
+		head := file[:60]
+		if got := Sniff(head); got != "" {
+			t.Errorf("%s: sniffed %q from a head inside the tag", name, got)
+		}
+		if got := AfterID3(bytes.NewReader(file), head); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
 	}
 }

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Security
+- `describe.Sniff` no longer takes a file that starts with an ID3v2 tag
+  for MP3 whatever follows the tag: audio frames must follow it, else
+  the type is "" (ffmpeg skips such a tag before it guesses a type, so a
+  concat list or a playlist behind one was read as such). A tag longer
+  than the bytes sniffed is read past by `describe.AfterID3`, which
+  `Prober.Probe` uses: an MP3 with a large cover picture still probes.
+
 ## v0.13.0 (2026-12-09): overflow as a proof, checkpoints, faster groups
 
 ### Changed

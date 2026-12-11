@@ -119,6 +119,9 @@ func (p *Prober) Probe(ctx context.Context, path string) (*Probe, error) {
 		return nil, fmt.Errorf("describe: reading the file: %w", pathless(err))
 	}
 	mediaType := Sniff(head[:n])
+	if mediaType == "" {
+		mediaType = AfterID3(f, head[:n])
+	}
 	demuxer := Demuxer(mediaType)
 	if demuxer == "" {
 		return nil, ErrUnknownType

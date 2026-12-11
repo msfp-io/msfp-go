@@ -2,6 +2,7 @@ package describe
 
 import (
 	"bytes"
+	"io"
 	"strings"
 )
 
@@ -120,18 +121,43 @@ func packets(b []byte, offset, n int) bool {
 }
 
 // id3Type is the media type of a file that starts with an ID3v2 tag:
-// what follows it when b holds it, else audio/mpeg.
+// the audio frames that follow it; "" when none does, or when the tag
+// runs past b (AfterID3 reads past it). Anything else after a tag (a
+// concat list, a playlist: ffmpeg skips the tag before it guesses a type)
+// is never taken for MP3.
 func id3Type(b []byte) string {
+	size := id3Size(b)
+	if size >= len(b) {
+		return ""
+	}
+	return elementaryAudio(b[size:])
+}
+
+// id3Size is the length of the ID3v2 tag b starts with, its footer
+// included (b holds 10 bytes at least).
+func id3Size(b []byte) int {
 	size := 10 + (int(b[6]&0x7f)<<21 | int(b[7]&0x7f)<<14 | int(b[8]&0x7f)<<7 | int(b[9]&0x7f))
 	if b[5]&0x10 != 0 {
 		size += 10 // a footer
 	}
-	if size < len(b) {
-		if t := elementaryAudio(b[size:]); t != "" {
-			return t
-		}
+	return size
+}
+
+// AfterID3 is the media type of a file whose first bytes (head, as Sniff
+// got them) start with an ID3v2 tag longer than head (a large cover
+// picture): the audio frames that follow it, read from r; "" for
+// anything else.
+func AfterID3(r io.ReaderAt, head []byte) string {
+	if !bytes.HasPrefix(head, []byte("ID3")) || len(head) < 10 {
+		return ""
 	}
-	return "audio/mpeg"
+	size := id3Size(head)
+	if size < len(head) {
+		return ""
+	}
+	b := make([]byte, SniffSize)
+	n, _ := r.ReadAt(b, int64(size))
+	return elementaryAudio(b[:n])
 }
 
 // elementaryAudio is an MPEG audio file's type by its first frame
