@@ -288,7 +288,12 @@ func TestRotationRefusedAndPending(t *testing.T) {
 	// The operator confirms, after the 10 seconds between two rotates to
 	// a peer whose answer was pending.
 	clock.Add(11 * time.Second)
-	v, err := b.eng.ConfirmRotation(ctx, aOnB)
+	// Another key than the one compared (a newer statement in between):
+	// nothing confirmed.
+	if _, err := b.eng.ConfirmRotation(ctx, aOnB, wire.Fingerprint(ka.Public())); !errors.Is(err, msfp.ErrPendingChanged) {
+		t.Fatalf("confirming another key: %v", err)
+	}
+	v, err := b.eng.ConfirmRotation(ctx, aOnB, wire.Fingerprint(ka2.Public()))
 	if err != nil || v.Fingerprint != wire.Fingerprint(ka2.Public()) || v.Pending != nil {
 		t.Fatalf("confirm: %+v %v", v, err)
 	}
@@ -297,7 +302,7 @@ func TestRotationRefusedAndPending(t *testing.T) {
 	if sv := serverView(t, a); !sv.RotationSince.IsZero() {
 		t.Errorf("A's change not over: %+v", sv)
 	}
-	if _, err := b.eng.ConfirmRotation(ctx, aOnB); !errors.Is(err, msfp.ErrNoPending) {
+	if _, err := b.eng.ConfirmRotation(ctx, aOnB, wire.Fingerprint(ka2.Public())); !errors.Is(err, msfp.ErrNoPending) {
 		t.Errorf("confirm again: %v", err)
 	}
 	if _, err := b.eng.Check(ctx, aOnB); err != nil {

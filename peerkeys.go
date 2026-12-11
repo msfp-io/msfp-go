@@ -210,8 +210,11 @@ func (e *Engine) revoked(ctx context.Context, id string, key []byte) ([]Event, e
 // new key, after comparing its fingerprint with the other operator (MSFP
 // core section 12.3, case 4): it becomes the peer's key, and the peer is
 // sent a hello at once, which makes it send its rotate again and see it
-// rotated. Errors: ErrNotFound, ErrSuspended, ErrNoPending, ErrKeyTaken.
-func (e *Engine) ConfirmRotation(ctx context.Context, id string) (PeerView, error) {
+// rotated. fingerprint is the one the operator compared
+// (PeerView.Pending): a newer statement may have put another key in its
+// place meanwhile, and then nothing is confirmed. Errors: ErrNotFound,
+// ErrSuspended, ErrNoPending, ErrPendingChanged, ErrKeyTaken.
+func (e *Engine) ConfirmRotation(ctx context.Context, id, fingerprint string) (PeerView, error) {
 	var events []Event
 	now := e.now().Truncate(time.Second)
 	err := e.cfg.Store.Update(ctx, func(tx Tx) error {
@@ -225,6 +228,8 @@ func (e *Engine) ConfirmRotation(ctx context.Context, id string) (PeerView, erro
 			return ErrSuspended
 		case p.Pending == nil || !wire.SameKey(p.Pending.Old, p.Key):
 			return ErrNoPending
+		case wire.Fingerprint(p.Pending.New) != fingerprint:
+			return ErrPendingChanged
 		}
 		if taken, err := keyTaken(tx, p, p.Pending.New); err != nil || taken {
 			return cmp.Or[error](err, ErrKeyTaken)

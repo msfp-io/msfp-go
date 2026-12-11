@@ -124,6 +124,7 @@ var (
 	ErrNoNextKey        = &Error{Code: "NoNextKey"}        // the next key's seed isn't on the server
 	ErrNotNextKey       = &Error{Code: "NotNextKey"}       // the text given isn't the committed next key
 	ErrNoPending        = &Error{Code: "NoPending"}        // no rotation waits for the operator
+	ErrPendingChanged   = &Error{Code: "PendingChanged"}   // the key waiting isn't the one the operator compared
 	ErrKeyTaken         = &Error{Code: "KeyTaken"}         // the key is another peer's
 	ErrRotationUnderWay = &Error{Code: "RotationUnderWay"} // a rotation isn't over yet
 

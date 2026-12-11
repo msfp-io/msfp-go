@@ -29,7 +29,7 @@
 // <key>" fetches a film's previews before it plays.
 // "rotate" moves this server to its next key; "stolen" revokes its key
 // and rotates ("stolen none": without the next key, every pairing ends);
-// "confirm <id>" accepts a peer's new key after comparing fingerprints.
+// "confirm <id> <fingerprint>" accepts a peer's new key, the one whose fingerprint was compared.
 // "address <url>" moves this server (listen there too, so it reaches
 // itself); "uncallable on|off" says whether it can be called.
 //
@@ -158,7 +158,8 @@ func main() {
 			rotated, err := eng.KeyStolen(ctx, strings.TrimPrefix(arg, "none"), arg == "none")
 			show(fmt.Sprintf("key revoked; rotated to the next key: %v", rotated), err)
 		case "confirm":
-			p, err := eng.ConfirmRotation(ctx, arg)
+			peer, fingerprint, _ := strings.Cut(arg, " ")
+			p, err := eng.ConfirmRotation(ctx, peer, fingerprint)
 			show("new key confirmed: "+p.Fingerprint, err)
 		case "address":
 			show("moving; peers are told once this server answers there", eng.SetAddress(ctx, arg))
@@ -309,7 +310,7 @@ func main() {
 			show("", err)
 		default:
 			fmt.Println("code [note] | redeem <code> | accept <id> | end <id> | peers | rotate [key] | stolen [key|none] | " +
-				"confirm <id> | address <url> | uncallable on|off | offer <id> | local <id> on|off | limits <id> <n>... | want <id> | titles <id> | " +
+				"confirm <id> <fingerprint> | address <url> | uncallable on|off | offer <id> | local <id> on|off | limits <id> <n>... | want <id> | titles <id> | " +
 				"play <id> <key> | download <id> <key> | late <download> <ms> | previews <id> <key> | stop <playback> | rescan | " +
 				"group-create <name> | groups | invite <group> | pair <group> <mail> | refuse <group> <mail> | join-accept <group> <peer> | admin <group> <member> | ban <group> <member> | group-offer <group> | group-local <group> on|off | auto <group> on|off | leave <group> | dissolve <group>")
 		}

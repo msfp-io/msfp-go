@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Changed
+- `Engine.ConfirmRotation(ctx, id, fingerprint)` takes the fingerprint
+  the operator compared: a newer rotation statement could put another
+  key in the pending one's place between the comparison and the
+  confirmation, and that key was confirmed. Another key waiting now
+  answers `ErrPendingChanged`, nothing confirmed.
+
 ### Security
 - `describe.Sniff` no longer takes a file that starts with an ID3v2 tag
   for MP3 whatever follows the tag: audio frames must follow it, else
