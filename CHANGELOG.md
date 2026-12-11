@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+- `describe.Prober.ProbeFile` and `ReadFramesFile`: a probe of a file the
+  caller opened and checked, nothing opened again by its path (a file
+  swapped in at the path between the check and the probe was probed
+  instead). The file is read from its start whatever its offset; `Probe`
+  reads its head that way too.
+
 ### Changed
 - `Engine.ConfirmRotation(ctx, id, fingerprint)` takes the fingerprint
   the operator compared: a newer rotation statement could put another

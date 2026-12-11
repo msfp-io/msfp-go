@@ -150,3 +150,34 @@ func TestReadFrames(t *testing.T) {
 		t.Errorf("%+v", c.Video.Colour)
 	}
 }
+
+// ProbeFile reads the file the caller holds open, whatever its offset:
+// the file at its path replaced since is not read; a folder is refused.
+func TestProbeFile(t *testing.T) {
+	dir, path := media(t)
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	f.Seek(100, 0)
+	// Its path now names a playlist: the open file is still the clip.
+	os.Rename(path, path+".old")
+	os.WriteFile(path, []byte("#EXTM3U\n#EXT-X-ENDLIST\n"), 0o644)
+	var p Prober
+	pr, err := p.ProbeFile(context.Background(), f)
+	if err != nil || pr.MediaType != "video/matroska" {
+		t.Fatalf("%+v %v", pr, err)
+	}
+	if err := p.ReadFramesFile(context.Background(), f, pr); err != nil {
+		t.Errorf("frames: %v", err)
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if _, err := p.ProbeFile(context.Background(), d); !errors.Is(err, ErrNotRegular) {
+		t.Errorf("a folder: %v", err)
+	}
+}

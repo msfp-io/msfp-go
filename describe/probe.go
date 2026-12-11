@@ -113,9 +113,37 @@ func (p *Prober) Probe(ctx context.Context, path string) (*Probe, error) {
 		return nil, err
 	}
 	defer f.Close()
+	return p.probe(ctx, f, real, size)
+}
+
+// ProbeFile is Probe of a file the caller opened (and checked: nothing
+// is opened again by its path, so the file read is the one checked). It
+// must be a regular file; it stays open, read from its start whatever
+// its offset.
+func (p *Prober) ProbeFile(ctx context.Context, f *os.File) (*Probe, error) {
+	size, err := regularSize(f)
+	if err != nil {
+		return nil, err
+	}
+	return p.probe(ctx, f, f.Name(), size)
+}
+
+// regularSize is an open file's size, when it is a regular file.
+func regularSize(f *os.File) (int64, error) {
+	st, err := f.Stat()
+	if err != nil {
+		return 0, fmt.Errorf("describe: %w", pathless(err))
+	}
+	if !st.Mode().IsRegular() {
+		return 0, ErrNotRegular
+	}
+	return st.Size(), nil
+}
+
+func (p *Prober) probe(ctx context.Context, f *os.File, real string, size int64) (*Probe, error) {
 	head := make([]byte, SniffSize)
-	n, err := io.ReadFull(f, head)
-	if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
+	n, err := f.ReadAt(head, 0)
+	if err != nil && err != io.EOF {
 		return nil, fmt.Errorf("describe: reading the file: %w", pathless(err))
 	}
 	mediaType := Sniff(head[:n])
@@ -179,6 +207,21 @@ func (p *Prober) ReadFrames(ctx context.Context, path string, pr *Probe) error {
 		return err
 	}
 	defer f.Close()
+	return p.readFramesOf(ctx, f, real, pr)
+}
+
+// ReadFramesFile is ReadFrames of a file the caller opened (ProbeFile).
+func (p *Prober) ReadFramesFile(ctx context.Context, f *os.File, pr *Probe) error {
+	if !NeedsFrames(pr) {
+		return nil
+	}
+	if _, err := regularSize(f); err != nil {
+		return err
+	}
+	return p.readFramesOf(ctx, f, f.Name(), pr)
+}
+
+func (p *Prober) readFramesOf(ctx context.Context, f *os.File, real string, pr *Probe) error {
 	demuxer := Demuxer(pr.MediaType)
 	if demuxer == "" {
 		demuxer = Demuxer(AudioOrVideo(pr.MediaType, false)) // audio/mp4 and the like
