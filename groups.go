@@ -842,16 +842,14 @@ func (e *Engine) LeaveGroup(ctx context.Context, id string, ask []string) error 
 		// Not a member yet: giving up joining (groups section 2).
 		return e.dropGroup(ctx, id, false, "left", "")
 	}
-	// A newcomer leaving before its next steps ran (joined, in the
-	// background): its profile first, pushed with its leave. Without it
-	// the members can't take the leave, and never hear of it again.
-	var first []StoredEvent
-	if p, err := e.ownProfile(ctx, id); err == nil {
-		first = []StoredEvent{p}
-	} else if !errors.Is(err, errProfileMade) && !errors.Is(err, ErrNotMember) {
+	// Its profile pushed with its leave: a newcomer's (made by joined, in
+	// the background) may not have gone out yet, and the members can't
+	// take the leave without it, nor hear of it again. Made here if
+	// joined hasn't run; one they have already is ignored.
+	if _, err := e.ownProfile(ctx, id); err != nil && !errors.Is(err, errProfileMade) && !errors.Is(err, ErrNotMember) {
 		return err // ErrNotMember: act says it
 	}
-	if err := e.actAfter(ctx, id, wire.Event{Type: wire.EventLeft}, first); err != nil {
+	if err := e.actAfter(ctx, id, wire.Event{Type: wire.EventLeft}, e.keptProfile(ctx, id)); err != nil {
 		return err
 	}
 	return e.dropGroup(ctx, id, false, "left", "")
@@ -2473,17 +2471,43 @@ func (e *Engine) paired(ctx context.Context, p *PeerRecord) {
 // joined is a newcomer's next steps, once the list names it: its
 // profile, then its requests.
 func (e *Engine) joined(ctx context.Context, id string) {
-	if e.skipJoined.Load() {
+	if e.lateJoined.Load() == 1 {
 		return
 	}
 	sent, err := e.ownProfile(ctx, id)
-	if err != nil {
+	if err != nil || e.lateJoined.Load() == 2 {
 		return // gone, or made already (a leave made it first)
 	}
 	e.pushSoon(id, []StoredEvent{sent}, nil, "")
 	if err := e.sendRequests(ctx, id, nil); err != nil {
 		e.log.Info("msfp: a newcomer's requests couldn't be sent", "group", id, "error", err)
 	}
+}
+
+// keptProfile is this server's latest profile kept in the group; none
+// when there is none.
+func (e *Engine) keptProfile(ctx context.Context, id string) []StoredEvent {
+	var out []StoredEvent
+	_ = e.cfg.Store.Read(ctx, func(tx Tx) error {
+		gt, err := groupsTx(tx)
+		if err != nil {
+			return err
+		}
+		g, err := gt.Group(id)
+		if err != nil || g == nil {
+			return err
+		}
+		for _, ev := range slices.Backward(g.Events) {
+			b, _ := wire.Decode64(ev.Event, -1)
+			var w wire.Event
+			if wire.DecodeJSON(b, &w) == nil && w.Type == wire.EventProfile && w.Member == g.Me {
+				out = []StoredEvent{ev}
+				return nil
+			}
+		}
+		return nil
+	})
+	return out
 }
 
 // errProfileMade: this server's profile in the group is made already.

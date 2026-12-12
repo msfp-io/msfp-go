@@ -22,9 +22,9 @@ import (
 type Engine struct {
 	// maxKbps is Config.MaxBitrateKbps, or SetMaxBitrate's since.
 	maxKbps atomic.Int64
-	// skipJoined: a newcomer's next steps (joined) not run, as if late
-	// (the tests).
-	skipJoined atomic.Bool
+	// lateJoined: a newcomer's next steps (joined) come late (the
+	// tests): 1 none run, 2 its profile made but not pushed.
+	lateJoined atomic.Int32
 	// bgActive counts the background work running (for the tests, which
 	// wait for it without racing new work on the WaitGroup).
 	bgActive atomic.Int64

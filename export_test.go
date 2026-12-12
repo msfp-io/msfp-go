@@ -227,6 +227,8 @@ func (e *Engine) SyncWithForTest(ctx context.Context, group, id string) error {
 	return e.syncWith(ctx, group, p)
 }
 
-// SkipJoinedForTest leaves a newcomer's next steps (its profile, its
-// requests) unrun, as if they came late.
-func (e *Engine) SkipJoinedForTest() { e.skipJoined.Store(true) }
+// LateJoinedForTest has a newcomer's next steps come late: none run
+// (profileMade false), or its profile made but not pushed yet.
+func (e *Engine) LateJoinedForTest(profileMade bool) {
+	e.lateJoined.Store(map[bool]int32{false: 1, true: 2}[profileMade])
+}

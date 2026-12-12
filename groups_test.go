@@ -1075,28 +1075,32 @@ func TestGroupShows(t *testing.T) {
 	}
 }
 
-// A newcomer leaving before its next steps ran (its profile, in the
-// background) sends its profile with its leave: the members take the
+// A newcomer leaving before its profile went out (made in the
+// background, or not yet) sends it with its leave: the members take the
 // leave (without the profile they couldn't, and never heard of it again).
 func TestLeaveBeforeProfile(t *testing.T) {
-	ctx := context.Background()
-	a := newServer(t, msfp.Config{Name: func() string { return "A" }})
-	b := newServer(t, msfp.Config{Name: func() string { return "B" }})
-	g, err := a.eng.CreateGroup(ctx, "Family", msfp.GroupSettingsDefault)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.eng.SkipJoinedForTest()
-	joinGroup(t, a, b, g.ID)
-	settle(a, b)
-	if ga, _ := a.eng.Group(ctx, g.ID); len(ga.Members) != 2 {
-		t.Fatalf("A's members before: %+v", ga.Members)
-	}
-	if err := b.eng.LeaveGroup(ctx, g.ID, nil); err != nil {
-		t.Fatal(err)
-	}
-	settle(a, b)
-	if ga, _ := a.eng.Group(ctx, g.ID); len(ga.Members) != 1 {
-		t.Errorf("A still has B: %+v", ga.Members)
+	for _, made := range []bool{false, true} {
+		t.Run(fmt.Sprintf("made %v", made), func(t *testing.T) {
+			ctx := context.Background()
+			a := newServer(t, msfp.Config{Name: func() string { return "A" }})
+			b := newServer(t, msfp.Config{Name: func() string { return "B" }})
+			g, err := a.eng.CreateGroup(ctx, "Family", msfp.GroupSettingsDefault)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.eng.LateJoinedForTest(made)
+			joinGroup(t, a, b, g.ID)
+			settle(a, b)
+			if ga, _ := a.eng.Group(ctx, g.ID); len(ga.Members) != 2 {
+				t.Fatalf("A's members before: %+v", ga.Members)
+			}
+			if err := b.eng.LeaveGroup(ctx, g.ID, nil); err != nil {
+				t.Fatal(err)
+			}
+			settle(a, b)
+			if ga, _ := a.eng.Group(ctx, g.ID); len(ga.Members) != 1 {
+				t.Errorf("A still has B: %+v", ga.Members)
+			}
+		})
 	}
 }
