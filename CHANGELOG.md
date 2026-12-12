@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.14.2 (2026-12-11): a leave pushed before its links end
 
 ### Fixed
 - A leave is pushed to the members before the links only the group held
