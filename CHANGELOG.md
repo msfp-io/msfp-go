@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- A leave is pushed to the members before the links only the group held
+  end: pushed in the background, it could arrive after its link ended,
+  and be refused (v0.14.1's fix lost it that way under load).
+
 ## v0.14.1 (2026-12-11): a newcomer's leave heard
 
 ### Fixed

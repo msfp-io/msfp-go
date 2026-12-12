@@ -376,13 +376,14 @@ func (e *Engine) sign(g *GroupRecord, s *wire.GroupState, ev wire.Event) (Stored
 // act signs one event of this server in a group, keeps it, and passes it
 // on. Errors: ErrNotFound, ErrNoRight.
 func (e *Engine) act(ctx context.Context, id string, ev wire.Event) error {
-	return e.actAfter(ctx, id, ev, nil)
+	return e.actAfter(ctx, id, ev, nil, false)
 }
 
 // actAfter is act, ev pushed after first: events of this server's already
 // kept, which the members must have before ev (its profile before its
-// leave).
-func (e *Engine) actAfter(ctx context.Context, id string, ev wire.Event, first []StoredEvent) error {
+// leave); now: pushed before it returns, not in the background (a leave,
+// before the links it ends).
+func (e *Engine) actAfter(ctx context.Context, id string, ev wire.Event, first []StoredEvent, now bool) error {
 	var sent StoredEvent
 	var effects []func()
 	// Who is told: the members it is paired with through the group now,
@@ -432,7 +433,11 @@ func (e *Engine) actAfter(ctx context.Context, id string, ev wire.Event, first [
 			e.log.Debug("msfp: the banned server couldn't be told", "peer", banned.ID, "error", err)
 		}
 	}
-	e.pushTo(to, id, append(slices.Clone(first), sent), nil)
+	if now {
+		e.pushEach(ctx, to, pushBody(id, append(slices.Clone(first), sent), nil))
+	} else {
+		e.pushTo(to, id, append(slices.Clone(first), sent), nil)
+	}
 	for _, f := range effects {
 		f()
 	}
@@ -849,7 +854,9 @@ func (e *Engine) LeaveGroup(ctx context.Context, id string, ask []string) error 
 	if _, err := e.ownProfile(ctx, id); err != nil && !errors.Is(err, errProfileMade) && !errors.Is(err, ErrNotMember) {
 		return err // ErrNotMember: act says it
 	}
-	if err := e.actAfter(ctx, id, wire.Event{Type: wire.EventLeft}, e.keptProfile(ctx, id)); err != nil {
+	// Pushed now: the links only the group held end next, and a member
+	// whose link ended would refuse it.
+	if err := e.actAfter(ctx, id, wire.Event{Type: wire.EventLeft}, e.keptProfile(ctx, id), true); err != nil {
 		return err
 	}
 	return e.dropGroup(ctx, id, false, "left", "")
@@ -1810,6 +1817,12 @@ func (e *Engine) pushTo(to []PeerRecord, id string, events []StoredEvent, mail [
 	if len(events) == 0 && len(mail) == 0 {
 		return
 	}
+	body := pushBody(id, events, mail)
+	e.background(func(ctx context.Context) { e.pushEach(ctx, to, body) })
+}
+
+// pushBody is a group-push of these events and mail.
+func pushBody(id string, events []StoredEvent, mail []StoredMail) groupPushRequest {
 	body := groupPushRequest{Group: id}
 	for _, ev := range events {
 		body.Events = append(body.Events, wire.Envelope{Payload: ev.Event, Signature: ev.Signature})
@@ -1817,17 +1830,20 @@ func (e *Engine) pushTo(to []PeerRecord, id string, events []StoredEvent, mail [
 	for _, m := range mail {
 		body.Mail = append(body.Mail, wire.Envelope{Mail: m.Mail, Signature: m.Signature})
 	}
-	e.background(func(ctx context.Context) {
-		for _, p := range to {
-			if p.Inbound != InboundYes {
-				continue
-			}
-			var ans struct{}
-			if _, err := e.call(ctx, &p, callGroupPush, body, &ans, true); err != nil {
-				e.log.Debug("msfp: a group push failed", "peer", p.ID, "error", err)
-			}
+	return body
+}
+
+// pushEach pushes body to each of these peers that can be called, now.
+func (e *Engine) pushEach(ctx context.Context, to []PeerRecord, body groupPushRequest) {
+	for _, p := range to {
+		if p.Inbound != InboundYes {
+			continue
 		}
-	})
+		var ans struct{}
+		if _, err := e.call(ctx, &p, callGroupPush, body, &ans, true); err != nil {
+			e.log.Debug("msfp: a group push failed", "peer", p.ID, "error", err)
+		}
+	}
 }
 
 // syncGroups reads each group's list from one of its paired members, at
