@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- A newcomer leaving a group before its profile went out (made in the
+  background once the list names it) sends its profile with its leave:
+  the members couldn't take the leave without it, and kept it a member
+  for good.
+
 ## v0.14.0 (2026-12-11): confirmed rotations name their key, files probed as opened, ID3 sniffing
 
 ### Added

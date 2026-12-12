@@ -376,6 +376,13 @@ func (e *Engine) sign(g *GroupRecord, s *wire.GroupState, ev wire.Event) (Stored
 // act signs one event of this server in a group, keeps it, and passes it
 // on. Errors: ErrNotFound, ErrNoRight.
 func (e *Engine) act(ctx context.Context, id string, ev wire.Event) error {
+	return e.actAfter(ctx, id, ev, nil)
+}
+
+// actAfter is act, ev pushed after first: events of this server's already
+// kept, which the members must have before ev (its profile before its
+// leave).
+func (e *Engine) actAfter(ctx context.Context, id string, ev wire.Event, first []StoredEvent) error {
 	var sent StoredEvent
 	var effects []func()
 	// Who is told: the members it is paired with through the group now,
@@ -425,7 +432,7 @@ func (e *Engine) act(ctx context.Context, id string, ev wire.Event) error {
 			e.log.Debug("msfp: the banned server couldn't be told", "peer", banned.ID, "error", err)
 		}
 	}
-	e.pushTo(to, id, []StoredEvent{sent}, nil)
+	e.pushTo(to, id, append(slices.Clone(first), sent), nil)
 	for _, f := range effects {
 		f()
 	}
@@ -835,7 +842,16 @@ func (e *Engine) LeaveGroup(ctx context.Context, id string, ask []string) error 
 		// Not a member yet: giving up joining (groups section 2).
 		return e.dropGroup(ctx, id, false, "left", "")
 	}
-	if err := e.act(ctx, id, wire.Event{Type: wire.EventLeft}); err != nil {
+	// A newcomer leaving before its next steps ran (joined, in the
+	// background): its profile first, pushed with its leave. Without it
+	// the members can't take the leave, and never hear of it again.
+	var first []StoredEvent
+	if p, err := e.ownProfile(ctx, id); err == nil {
+		first = []StoredEvent{p}
+	} else if !errors.Is(err, errProfileMade) && !errors.Is(err, ErrNotMember) {
+		return err // ErrNotMember: act says it
+	}
+	if err := e.actAfter(ctx, id, wire.Event{Type: wire.EventLeft}, first); err != nil {
 		return err
 	}
 	return e.dropGroup(ctx, id, false, "left", "")
@@ -2457,6 +2473,26 @@ func (e *Engine) paired(ctx context.Context, p *PeerRecord) {
 // joined is a newcomer's next steps, once the list names it: its
 // profile, then its requests.
 func (e *Engine) joined(ctx context.Context, id string) {
+	if e.skipJoined.Load() {
+		return
+	}
+	sent, err := e.ownProfile(ctx, id)
+	if err != nil {
+		return // gone, or made already (a leave made it first)
+	}
+	e.pushSoon(id, []StoredEvent{sent}, nil, "")
+	if err := e.sendRequests(ctx, id, nil); err != nil {
+		e.log.Info("msfp: a newcomer's requests couldn't be sent", "group", id, "error", err)
+	}
+}
+
+// errProfileMade: this server's profile in the group is made already.
+var errProfileMade = errors.New("msfp: the profile is made already")
+
+// ownProfile signs and keeps this server's profile in a group whose list
+// names it (a newcomer's first step), the inviter's link gaining the
+// group as a source; errProfileMade when it's made already.
+func (e *Engine) ownProfile(ctx context.Context, id string) (StoredEvent, error) {
 	var sent StoredEvent
 	err := e.cfg.Store.Update(ctx, func(tx Tx) error {
 		gt, err := groupsTx(tx)
@@ -2468,8 +2504,10 @@ func (e *Engine) joined(ctx context.Context, id string) {
 			return cmpErr(err, ErrNotFound)
 		}
 		s := e.stateOf(g)
-		if m := s.Members[g.Me]; m == nil || m.EncryptionKey != nil {
-			return errors.New("no profile to sign")
+		if m := s.Members[g.Me]; m == nil {
+			return ErrNotMember
+		} else if m.EncryptionKey != nil {
+			return errProfileMade
 		}
 		if sent, err = e.profile(g, s); err != nil {
 			return err
@@ -2493,13 +2531,7 @@ func (e *Engine) joined(ctx context.Context, id string) {
 		}
 		return e.refreshLinks(tx)
 	})
-	if err != nil {
-		return
-	}
-	e.pushSoon(id, []StoredEvent{sent}, nil, "")
-	if err := e.sendRequests(ctx, id, nil); err != nil {
-		e.log.Info("msfp: a newcomer's requests couldn't be sent", "group", id, "error", err)
-	}
+	return sent, err
 }
 
 // groupMember says whether key is the current key of a member of one of
